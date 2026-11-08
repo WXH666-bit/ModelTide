@@ -61,6 +61,13 @@ Section "Install"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ModelTide" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ModelTide" "NoRepair" 1
   install_done:
+  ; Restore saved preferences after reinstall, including migration of old widget startup.
+  StrCpy $0 1
+  ClearErrors
+  ExecWait '"$INSTDIR\ModelTide-Watcher.exe" --sync-startup' $0
+  ${If} $0 != 0
+    SetErrorLevel 1
+  ${EndIf}
 SectionEnd
 Section "Uninstall"
   SetShellVarContext current

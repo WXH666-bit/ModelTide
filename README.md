@@ -24,9 +24,11 @@ Logo 原图为 `src/ui/assets/logo-source.png`，轻量显示版本为 `logo.png
 
 托盘和详情设置中的“仅在 Codex 中显示”默认开启：Codex 在前台时显示常驻挂件，最小化、关闭或切换到其他应用时隐藏。关闭此选项后，桌面和其他应用上也能显示；Codex 关闭或最小化时保留挂件最后的位置（若开启跟随启动，Codex 完全退出时会关闭挂件）。此开关立即生效并保存，和“跟随 Codex 启动”“窗口置顶”独立；详情面板仍可主动从托盘打开。
 
-托盘包含展开面板、刷新、重置位置、置顶、时区、跟随 Codex 启动、开机直接启动、检查更新和退出。
+托盘包含展开面板、刷新、重置位置、置顶、时区、跟随 Codex 启动、开机启动侦测程序、检查更新和退出。
 
-“跟随 Codex 启动”开启后，会添加当前用户启动项 ModelTideWatcher，并运行不加载 WPF/Electron 的轻量侦测器；它每 2 秒检查 Codex 进程，随后启动挂件。Codex 完全退出后，挂件、详情和统计服务也退出，只保留侦测器；再次打开 Codex 时恢复。最小化或切换应用不会触发退出；多个 Codex 实例需要全部退出。手动退出挂件后，本次 Codex 会话不会立即重启它；下一次 Codex 打开时再启动。关闭该开关会移除启动项，侦测器在下一轮检查退出。“开机直接启动挂件”是独立选项。两个启动选项默认关闭，不需要管理员权限。
+“开机启动侦测程序”只添加当前用户启动项 ModelTideWatcher，登录 Windows 时仅运行不加载 WPF/Electron 的轻量侦测器，不直接打开挂件。“跟随 Codex 启动”独立控制自动启动：开启后，侦测器每 2 秒检查 Codex 进程，发现 Codex 后启动挂件及统计服务；关闭后不会自动启动挂件，仍可手动打开。只开启跟随时在本次登录中生效，要重启电脑后继续跟随，请同时开启两个选项。关闭跟随后，若开机启动仍开启则侦测器保持待命，否则退出。两个选项默认关闭，不需要管理员权限。重新安装和手动启动会按保存的偏好恢复启动项，并移除旧版直接启动挂件的启动项。
+
+开启跟随时，Codex 完全退出后，挂件、详情和统计服务也退出，只保留侦测器；再次打开 Codex 时恢复。最小化或切换应用不会触发退出；多个 Codex 实例需要全部退出。手动退出挂件后，本次 Codex 会话不会立即重启它；下一次 Codex 打开时再启动。
 
 托盘的“界面主题”或详情设置可切换 **深色、浅色、龙娘淡紫**。深色贴合 Codex 深色界面；浅色使用白底深色文字；龙娘淡紫保留原有配色，也是旧设置的默认主题。选择后自动保存，同步更新挂件、菜单和详情，不增加后台进程。
 
@@ -150,7 +152,9 @@ The 48×84 DIP native widget docks near the bottom of Codex's left rail. This is
 
 Right-click the widget or its tray icon to open the usage panel, refresh, reset position, change always-on-top, choose a time zone or language, configure startup, or quit.
 
-**Start with Codex** runs a lightweight watcher and registers the current-user `ModelTideWatcher` sign-in entry. It checks Codex processes every two seconds and launches the widget when Codex starts. When all Codex instances exit, the widget, details and collector exit too, leaving only the watcher. Opening Codex again restarts them. Minimizing Codex or switching apps does not shut them down. Manually quitting the widget does not immediately relaunch it in the same Codex session; the next Codex launch can start it again. Disabling this setting removes the sign-in entry and stops the watcher on its next check. **Start widget at sign-in** is a separate setting. Both startup options are off by default and require no administrator access.
+**Start watcher at sign-in** registers only the lightweight `ModelTideWatcher` in the current user's sign-in entries. It loads neither WPF nor Electron and never directly opens the widget. **Start with Codex** independently controls automatic startup: when enabled, the watcher checks Codex processes every two seconds and starts the widget and collector when Codex is present. When disabled, the widget can still be opened manually. Following without sign-in startup applies only to the current Windows session; enable both to keep following after a reboot. Turning off following keeps the watcher idle if sign-in startup remains enabled, otherwise it exits. Both options are off by default and require no administrator access. Reinstalling or manually launching restores sign-in entries from saved preferences and removes the legacy entry that directly launched the widget.
+
+While following is enabled, closing all Codex instances exits the widget, details and collector, leaving only the watcher. Opening Codex again restarts them. Minimizing Codex or switching apps does not shut them down. Manually quitting the widget does not immediately relaunch it in the same Codex session; the next Codex launch can start it again.
 
 ### Themes
 

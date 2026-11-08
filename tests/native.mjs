@@ -20,8 +20,17 @@ const settings = { followCodex: true, launchAtLogin: false, alwaysOnTop: true, t
 await writeFile(settingsPath, JSON.stringify(settings));
 const stub = join(root, 'CodexStub.exe');
 execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe', ['/nologo', '/target:winexe', `/out:${stub}`, resolve('tests/CodexStub.cs')]);
-const env = { ...process.env, MODELTIDE_DATA_DIR: join(root, 'data'), MODELTIDE_CODEX_DIR: join(root, 'codex'), MODELTIDE_TEST_STANDALONE: '1', MODELTIDE_TEST_CODEX_EXE: stub };
+const env = { ...process.env, MODELTIDE_DATA_DIR: join(root, 'data'), MODELTIDE_CODEX_DIR: join(root, 'codex'), MODELTIDE_TEST_STANDALONE: '1', MODELTIDE_TEST_CODEX_EXE: stub, MODELTIDE_TEST_STARTUP_REGISTRY: '1' };
 const pipe = '\\\\.\\pipe\\modeltide-' + createHash('sha256').update(env.MODELTIDE_DATA_DIR).digest('hex').slice(0, 16);
+const startupKey = 'HKCU\\Software\\ModelTide\\Tests\\' + pipe.split('\\').at(-1);
+const watcherExe = resolve('release/win-unpacked/ModelTide-Watcher.exe');
+const reg = (...args) => execFileSync('reg.exe', args, { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+function startupRegistered(expected) {
+  let value = ''; try { value = reg('query', startupKey, '/v', 'ModelTideWatcher'); } catch {}
+  if (expected) assert.ok(value.includes('"' + watcherExe + '"'), 'sign-in launches only the watcher');
+  else assert.equal(value, '', 'following alone must not register sign-in startup');
+  assert.throws(() => reg('query', startupKey, '/v', 'ModelTide'), 'legacy direct-widget startup is removed');
+}
 function request(method, params = {}) { return new Promise((resolve, reject) => {
   const socket = createConnection(pipe); let input = '';
   socket.setEncoding('utf8'); socket.setTimeout(4000, () => { socket.destroy(); reject(Error('timeout')); });
@@ -34,13 +43,33 @@ const children = [];
 const launch = (exe, args = []) => { const child = spawn(exe, args, { env, windowsHide: true, stdio: 'ignore' }); children.push(child); return child; };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const stopped = async health => until(() => !alive(health.pid) && !alive(health.ownerPid));
-const watcher = spawn(resolve('release/win-unpacked/ModelTide-Watcher.exe'), [], { env, windowsHide: true, stdio: 'ignore' });
+let watcher;
 try {
+  await writeFile(settingsPath, JSON.stringify({ ...settings, followCodex: false }));
+  const disabled = launch(watcherExe);
+  await until(() => disabled.exitCode !== null);
+  assert.equal(disabled.exitCode, 0, 'both switches off stops the watcher');
+  await writeFile(settingsPath, JSON.stringify({ ...settings, launchAtLogin: true, followCodex: false }));
+  reg('add', startupKey, '/v', 'ModelTide', '/d', 'old-widget.exe', '/f');
+  execFileSync(watcherExe, ['--sync-startup'], { env, windowsHide: true });
+  startupRegistered(true);
+  // Reinstall repair runs this same helper even when the finish-page launch is skipped.
+  reg('delete', startupKey, '/v', 'ModelTideWatcher', '/f');
+  execFileSync(watcherExe, ['--sync-startup'], { env, windowsHide: true });
+  startupRegistered(true);
+  watcher = launch(watcherExe);
   await sleep(2500);
   await assert.rejects(() => request('health'), 'no widget or collector while Codex is absent');
   let codex = launch(stub);
+  await sleep(4500);
+  assert.equal(watcher.exitCode, null, 'sign-in watcher remains idle with following disabled');
+  await assert.rejects(() => request('health'), 'Codex present plus sign-in alone must not launch a widget');
+  await writeFile(settingsPath, JSON.stringify({ ...settings, launchAtLogin: true }));
   const health = await until(() => request('health'));
   assert.ok(health.pid, 'watcher starts widget and collector when Codex is present');
+  await request('settings', { launchAtLogin: false });
+  startupRegistered(false);
+  assert.equal(watcher.exitCode, null, 'turning off sign-in retains following for this session');
   await writeFile(settingsPath, '{'); await sleep(2500);
   assert.equal(watcher.exitCode, null, 'watcher survives a partially written setting');
   await writeFile(settingsPath, JSON.stringify(settings));
@@ -105,17 +134,24 @@ try {
     const value = execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${manual.pid}" | Where-Object Name -eq 'ModelTide-Watcher.exe' | Select-Object -ExpandProperty ProcessId`], { encoding: 'utf8', windowsHide: true }).trim();
     return value && Number(value);
   });
-  codex.kill(); await stopped(manualHealth);
+  await request('settings', { launchAtLogin: true, followCodex: false });
+  startupRegistered(true);
+  await sleep(2500);
+  codex.kill(); await until(() => !alive(codex.pid)); await sleep(2500);
+  assert.equal((await request('health')).pid, manualHealth.pid, 'following disabled preserves a manually opened widget after Codex exits');
+  await request('quit'); await stopped(manualHealth);
+  assert.ok(alive(restoredWatcher), 'sign-in enabled keeps only idle watcher after manual quit');
   await writeFile(settingsPath, JSON.stringify({ ...settings, followCodex: false }));
   await until(() => !alive(restoredWatcher));
   assert.equal(watcher.exitCode, 0);
-  const result = { passed: true, idleMemory, codexExitStopsAll: true, multipleInstances: true, hiddenProcessStaysAlive: true, reopenAndRapidRestart: true, updateStopsWatcher: true, savedPreferenceRestoresWatcher: true, watcherStartsWidget: true, partialSettingsSurvived: true, manualQuitDoesNotRespawn: true, disableStopsWatcher: true, collectorExitsWithOwner: true };
+  const result = { passed: true, idleMemory, startupSwitchMatrix: true, signInOnlyStartsWatcher: true, reinstallRestoresStartup: true, legacyDirectStartupRemoved: true, codexExitStopsAll: true, multipleInstances: true, hiddenProcessStaysAlive: true, reopenAndRapidRestart: true, updateStopsWatcher: true, savedPreferenceRestoresWatcher: true, watcherStartsWidget: true, partialSettingsSurvived: true, manualQuitDoesNotRespawn: true, disableStopsWatcher: true, collectorExitsWithOwner: true };
   await writeFile(join(root, 'report.json'), JSON.stringify(result, null, 2));
   console.log(result);
 } finally {
   await writeFile(settingsPath, JSON.stringify({ ...settings, followCodex: false }));
   await request('quit').catch(() => {});
-  if (watcher.exitCode === null) watcher.kill();
+  if (watcher?.exitCode === null) watcher.kill();
   for (const child of children) if (child.exitCode === null) child.kill();
   await sleep(2500); // let the automatically restored watcher observe followCodex=false
+  try { reg('delete', startupKey, '/f'); } catch {}
 }

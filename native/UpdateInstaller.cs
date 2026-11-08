@@ -93,7 +93,7 @@ namespace ModelTide {
             Process.Start(new ProcessStartInfo(Path.Combine(plan.Directory, "ModelTide.exe")) { UseShellExecute = false, CreateNoWindow = true });
             string data = Environment.GetEnvironmentVariable("MODELTIDE_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ModelTide");
             var settings = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(data, "settings.json")));
-            if (settings.ContainsKey("followCodex") && Convert.ToBoolean(settings["followCodex"])) Process.Start(new ProcessStartInfo(Path.Combine(plan.Directory, "ModelTide-Watcher.exe")) { UseShellExecute = false, CreateNoWindow = true });
+            if ((settings.ContainsKey("followCodex") && Convert.ToBoolean(settings["followCodex"])) || (settings.ContainsKey("launchAtLogin") && Convert.ToBoolean(settings["launchAtLogin"]))) Process.Start(new ProcessStartInfo(Path.Combine(plan.Directory, "ModelTide-Watcher.exe")) { UseShellExecute = false, CreateNoWindow = true });
           } catch (Exception e) { Forms.MessageBox.Show(Locale.T("updateRestartFailed") + "\n" + e.Message, "ModelTide"); }
         }
         if (installed) {

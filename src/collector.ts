@@ -18,8 +18,14 @@ let command = '', commandSequence = 0;
 const owner = Number(process.argv.find(a => a.startsWith('--owner-pid='))?.split('=')[1]);
 const settingFile = join(dataDir, 'settings.json');
 const persist = () => writeFile(settingFile, JSON.stringify(settings, null, 2));
+async function syncStartup() {
+  const exe = process.env.MODELTIDE_WIDGET_EXE;
+  if (!exe) return;
+  await run(join(dirname(exe), 'ModelTide-Watcher.exe'), ['--sync-startup'], { windowsHide: true });
+}
 async function updateSettings(update: Partial<Settings>) {
-  let watcher: string | undefined;
+  const startupChanged = update.launchAtLogin !== undefined || update.followCodex !== undefined;
+  if (startupChanged && !process.env.MODELTIDE_WIDGET_EXE) throw new Error('请从原生挂件启动后设置启动选项');
   if (update.language !== undefined && !validLanguage(update.language)) throw new Error(t(settings.language, 'invalidLanguage'));
   if (update.theme !== undefined && !validTheme(update.theme)) throw new Error(t(settings.language, 'invalidTheme'));
   if (update.timezone !== undefined) { if (!validTimezone(update.timezone)) throw new Error('无效的 IANA 时区'); settings.timezone = update.timezone; }
@@ -28,18 +34,9 @@ async function updateSettings(update: Partial<Settings>) {
     settings.offset = update.offset ?? null;
   }
   if (update.launchAtLogin !== undefined) {
-    const exe = process.env.MODELTIDE_WIDGET_EXE;
-    if (!exe) throw new Error('请从原生挂件启动后设置开机启动');
-    if (update.launchAtLogin) await run('reg.exe', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'ModelTide', '/t', 'REG_SZ', '/d', `"${exe}"`, '/f'], { windowsHide: true });
-    else { try { await run('reg.exe', ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'ModelTide', '/f'], { windowsHide: true }); } catch (e: any) { if (e.code !== 1) throw e; } }
     settings.launchAtLogin = Boolean(update.launchAtLogin);
   }
   if (update.followCodex !== undefined) {
-    const exe = process.env.MODELTIDE_WIDGET_EXE;
-    if (!exe) throw new Error('请从原生挂件启动后设置跟随启动');
-    watcher = join(dirname(exe), 'ModelTide-Watcher.exe');
-    if (update.followCodex) await run('reg.exe', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'ModelTideWatcher', '/t', 'REG_SZ', '/d', `"${watcher}"`, '/f'], { windowsHide: true });
-    else { try { await run('reg.exe', ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'ModelTideWatcher', '/f'], { windowsHide: true }); } catch (e: any) { if (e.code !== 1) throw e; } }
     settings.followCodex = Boolean(update.followCodex);
   }
   if (update.alwaysOnTop !== undefined) settings.alwaysOnTop = Boolean(update.alwaysOnTop);
@@ -47,7 +44,12 @@ async function updateSettings(update: Partial<Settings>) {
   if (update.language !== undefined) settings.language = update.language;
   if (update.theme !== undefined) settings.theme = update.theme;
   await persist();
-  if (watcher && settings.followCodex) { const child = spawn(watcher, [], { windowsHide: true, detached: true, stdio: 'ignore' }); child.unref(); }
+  if (startupChanged) {
+    await syncStartup();
+    if (settings.followCodex || settings.launchAtLogin) {
+      const child = spawn(join(dirname(process.env.MODELTIDE_WIDGET_EXE!), 'ModelTide-Watcher.exe'), [], { windowsHide: true, detached: true, stdio: 'ignore' }); child.unref();
+    }
+  }
   return settings;
 }
 function query(params: any) {
@@ -90,6 +92,7 @@ async function start() {
   if (!validTheme(settings.theme)) settings.theme = defaultTheme;
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(pipeName(), resolve); });
   store = await UsageStore.create(process.env.MODELTIDE_CODEX_DIR || process.env.CODEX_HOME || join(homedir(), '.codex'), join(dataDir, 'usage.sqlite'));
+  await syncStartup();
   void scan(); scanTimer = setInterval(() => void scan(), 10000);
   if (owner) ownerTimer = setInterval(() => { try { process.kill(owner, 0); } catch { void quit(); } }, 2000);
 }

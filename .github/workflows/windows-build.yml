@@ -65,6 +65,8 @@ jobs:
           $env:MODELTIDE_PACKAGED_ROOT = Join-Path $PWD 'tests/tmp/installed'
           npm run test:update-install
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:startup-install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package local plugin and checksums
         shell: pwsh
         run: |

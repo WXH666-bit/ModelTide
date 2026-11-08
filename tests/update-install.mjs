@@ -84,7 +84,11 @@ try {
   await writeFile(join(data, 'settings.json'), JSON.stringify({ ...preferences, followCodex: false }));
   const remaining = await until(() => request('health'), 5000).catch(() => null);
   newCollector ??= remaining?.pid;
-  await request('quit').catch(() => {});
+  // Wait for the restarted widget as well as its collector before another installer
+  // can overwrite this runtime. The update event also reaches a widget with no pipe.
+  const stopSignal = launch(stub, ['--event', 'Local\\' + identity + '-updating']);
+  await completed(stopSignal);
+  if (remaining?.ownerPid) await until(() => { try { process.kill(remaining.ownerPid, 0); return false; } catch { return true; } });
   await until(() => { if (!newCollector) return true; try { process.kill(newCollector, 0); return false; } catch { return true; } }).catch(() => {});
   fakeCodex.kill();
   if (widget.exitCode === null) widget.kill(); if (watcher.exitCode === null) watcher.kill();

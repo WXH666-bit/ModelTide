@@ -1,5 +1,29 @@
 # Validation
 
+## v0.1.6 — watcher-only startup release packaging
+
+Input: the previously validated watcher-only startup changes below, now authorized for release as 0.1.6. The release-version script updated only root package versions in the dependency lock; dependencies and functional test evidence were reused.
+
+- `npm run package` and `npm run installer`: passed for 0.1.6.
+- `npm run test:updater`: 37 checks passed for the new version metadata.
+- `npm run test:packaged`: passed with empty PATH, bundled Node, saved English/Beijing/light preferences, loaded logo and clean exit.
+- `npm run test:update-install`: passed upgrading the existing isolated 0.1.5 installation to 0.1.6, including version verification, preferences, synthetic 120-token usage, automatic restart and cache/process cleanup.
+- `npm run test:startup-install`: passed restoring the watcher-only sign-in entry on reinstall without launching the collector.
+- Desktop installer: `C:/Users/18246/Desktop/ModelTide-0.1.6-Setup-x64.exe`. SHA-256 matched the tested local installer after copying. The personal installation was not modified.
+
+## 2026-11-07 — watcher-only sign-in startup (unreleased)
+
+Input: working-tree changes on `9f30d8bdd0750757246635c9bce043d6f59581fb`, package version still 0.1.5. Existing dependencies and the existing isolated installer runtime were reused. No personal installation, preferences or Windows startup entries were modified. Test registry operations use `HKCU\Software\ModelTide\Tests\<test identity>` and remove their entries afterward.
+
+- `npm run typecheck` and `npm test`: passed (15 cases).
+- `npm run test:native`: passed all four sign-in/follow combinations, idle watcher with Codex already present, enabling follow while Codex is open, following without sign-in registration, migration of the old direct-widget entry, saved-preference repair, manual-open behavior with following disabled, and prior shutdown/restart/multiple-instance/update regressions. Watcher-only working set was 36,151,296 bytes and private memory 28,573,696 bytes in this synthetic run; not a guaranteed bound.
+- `npm run test:ui`: passed UI, locale/theme, MCP, incremental updates and clean detail exit. The initial run's window closed during a theme wait; one rerun passed without source changes. No matching application crash was found in the Windows application log.
+- `npm run test:updater`: 37 checks passed. `npm run test:packaged`: passed with empty PATH and bundled Node.
+- `npm run package` built current sources; a transient Node-license ECONNRESET was resolved by rerunning only `node scripts/bundle-runtime.mjs` and `node scripts/package-plugin.mjs`. `npm run installer` passed; this is a local test artifact, not a new release or desktop delivery.
+- `npm run test:update-install`: passed current installer replacement, automatic restart, settings and 120-token fixture preservation, cache cleanup and final process cleanup. The first attempt at an additional immediate reinstall found a leftover test widget: existing cleanup waited only for its collector. Cleanup now sends the existing update-stop signal and waits for the restarted owner too; the affected integration suite passed on rerun.
+- `npm run test:startup-install`: passed a separate silent reinstall with saved sign-in=true/follow=false preferences and missing startup entries. The installer itself restored only the watcher entry without running the collector or altering preferences. It reuses the existing installation rather than copying Electron/Node into a new test runtime. Added to Windows CI after the update-install test.
+- `git diff --check`: passed. No commit, push, tag or public release was made for these changes.
+
 ## v0.1.5 — theme release packaging
 
 Input: theme changes developed on `de6c0df0a8ea5b939f05aa35d10b0faa027d779d`, now authorized for release as 0.1.5. Dependencies and previously passed theme/locale/accounting/UI/native-render checks below were reused; only the package version and release smoke assertions changed during this packaging step.

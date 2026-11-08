@@ -153,7 +153,7 @@ namespace ModelTide {
       english.Click += async (s, e) => await Setting(new { language = "en" });
       languages.DropDownItems.Add(chinese); languages.DropDownItems.Add(english); menu.Items.Add(languages);
       followItem = new Forms.ToolStripMenuItem(Locale.T("followCodex")) { ToolTipText = Locale.T("followCodexHint") }; followItem.Click += async (s, e) => await Setting(new { followCodex = !followItem.Checked }); menu.Items.Add(followItem);
-      startupItem = new Forms.ToolStripMenuItem(Locale.T("launchAtLogin")); startupItem.Click += async (s, e) => await Setting(new { launchAtLogin = !startupItem.Checked }); menu.Items.Add(startupItem);
+      startupItem = new Forms.ToolStripMenuItem(Locale.T("launchAtLogin")) { ToolTipText = Locale.T("launchAtLoginHint") }; startupItem.Click += async (s, e) => await Setting(new { launchAtLogin = !startupItem.Checked }); menu.Items.Add(startupItem);
       menu.Items.Add(new Forms.ToolStripSeparator());
       menu.Items.Add(new Forms.ToolStripMenuItem("ModelTide v" + UpdateClient.CurrentVersion) { Enabled = false });
       updateItem = new Forms.ToolStripMenuItem(); updateItem.Click += async (s, e) => await CheckOrInstallUpdate(); menu.Items.Add(updateItem);
@@ -229,7 +229,7 @@ namespace ModelTide {
         if (settings.ContainsKey("followCodex")) followItem.Checked = Convert.ToBoolean(settings["followCodex"]);
         if (!watcherChecked) {
           watcherChecked = true;
-          if (followItem.Checked) {
+          if (followItem.Checked || Convert.ToBoolean(settings["launchAtLogin"])) {
             try { using (Mutex.OpenExisting("Local\\" + Entry.Pipe + "-watcher")) {} }
             catch (WaitHandleCannotBeOpenedException) {
               Process.Start(new ProcessStartInfo(Path.Combine(Entry.Root, "ModelTide-Watcher.exe")) { UseShellExecute = false, CreateNoWindow = true });

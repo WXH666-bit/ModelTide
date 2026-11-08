@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
+using Microsoft.Win32;
 class Watcher {
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder path, ref int length);
@@ -40,21 +41,50 @@ class Watcher {
     }
     return found;
   }
-  [STAThread] static void Main() {
+  static bool Enabled(Dictionary<string, object> cfg, string key) {
+    return cfg != null && cfg.ContainsKey(key) && Convert.ToBoolean(cfg[key]);
+  }
+  static void SyncStartup(string data, string root, string id) {
+    var file = Path.Combine(data, "settings.json");
+    var cfg = File.Exists(file) ? new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file)) : null;
+    // Isolated tests must never change the real user's sign-in entries.
+    bool isolated = !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("MODELTIDE_DATA_DIR"));
+    if (isolated && (Environment.GetEnvironmentVariable("MODELTIDE_TEST_STANDALONE") != "1" || Environment.GetEnvironmentVariable("MODELTIDE_TEST_STARTUP_REGISTRY") != "1")) return;
+    string key = isolated ? "Software\\ModelTide\\Tests\\" + id : "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    using (var run = Registry.CurrentUser.CreateSubKey(key)) {
+      if (Enabled(cfg, "launchAtLogin")) run.SetValue("ModelTideWatcher", "\"" + Path.Combine(root, "ModelTide-Watcher.exe") + "\"", RegistryValueKind.String);
+      else run.DeleteValue("ModelTideWatcher", false);
+      // Migrate the old entry which directly launched the widget at sign-in.
+      run.DeleteValue("ModelTide", false);
+    }
+  }
+  [STAThread] static int Main(string[] args) {
     string root = AppDomain.CurrentDomain.BaseDirectory;
     string data = Environment.GetEnvironmentVariable("MODELTIDE_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ModelTide");
     string identity = Environment.GetEnvironmentVariable("MODELTIDE_DATA_DIR") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), id;
     using (var sha = SHA256.Create()) id = "modeltide-" + BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-", "").ToLowerInvariant().Substring(0, 16);
+    if (Array.IndexOf(args, "--sync-startup") >= 0) {
+      try { SyncStartup(data, root, id); return 0; }
+      catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+    }
     bool fresh;
     using (var mutex = new Mutex(true, "Local\\" + id + "-watcher", out fresh)) {
-      if (!fresh) return;
+      if (!fresh) return 0;
       using (var updating = new EventWaitHandle(false, EventResetMode.ManualReset, "Local\\" + id + "-updating")) {
       using (var stopped = new EventWaitHandle(false, EventResetMode.ManualReset, "Local\\" + id + "-codex-stopped")) {
       bool hadCodex = false, pendingStart = false;
       while (true) {
-        if (updating.WaitOne(0)) return;
+        if (updating.WaitOne(0)) return 0;
         // Settings can briefly be incomplete while the collector saves a tray change.
-        try { var cfg = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(data, "settings.json"))); if (cfg == null || !cfg.ContainsKey("followCodex")) { Thread.Sleep(2000); continue; } if (!Convert.ToBoolean(cfg["followCodex"])) { stopped.Reset(); return; } }
+        try {
+          var cfg = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(data, "settings.json")));
+          if (!Enabled(cfg, "followCodex")) {
+            stopped.Reset(); hadCodex = false; pendingStart = false;
+            if (!Enabled(cfg, "launchAtLogin")) return 0;
+            if (updating.WaitOne(2000)) return 0;
+            continue; // Sign-in alone never starts the widget or scans Codex processes.
+          }
+        }
         catch (IOException) { Thread.Sleep(2000); continue; }
         catch (ArgumentException) { Thread.Sleep(2000); continue; }
         bool codex = HasCodex();
@@ -67,13 +97,13 @@ class Watcher {
             stopped.Reset();
             if (!WidgetRunning(id)) {
               try { using (Process.Start(new ProcessStartInfo(Path.Combine(root, "ModelTide.exe"), "--watcher") { UseShellExecute = false, CreateNoWindow = true })) {} }
-              catch { if (updating.WaitOne(2000)) return; continue; }
+              catch { if (updating.WaitOne(2000)) return 0; continue; }
             }
             pendingStart = false;
           }
         }
         hadCodex = codex;
-        if (updating.WaitOne(2000)) return;
+        if (updating.WaitOne(2000)) return 0;
       }
       }
       }

@@ -1,5 +1,21 @@
 # Validation
 
+## v0.1.7 — slow history refresh release
+
+The user authorized pushing the validated fix below and building the installer in GitHub Actions. Package and root lock versions are 0.1.7; dependencies are unchanged. The existing typecheck, slow-query reproduction/regression and UI/MCP results below apply to the unchanged functional source. The tag workflow reruns required checks and publishes the installer; the local deliverable is downloaded from that same release rather than rebuilding a second installer.
+
+## 2026-11-09 — slow history queries no longer lose every response (unreleased)
+
+Input: working-tree fix on `29d1aebb09f93ac4e8eba81585cf57817b817fee` (installed release 0.1.6). Read-only queries against the running collector showed approximately 2.2-second weekly and 4.3–4.6-second monthly cold queries. The panel's two-second state notifications previously incremented a request sequence each time, invalidating every slower response while retaining today's data under a newly selected range label.
+
+- Reproduced against the unmodified renderer using `MODELTIDE_EXPECT_RANGE_BUG=1 node tests/range-refresh.mjs`: selected seven days, but today's total and hourly chart remained after multiple refresh notifications. This uses synthetic 120/360/840-token results with proportionally scaled notification/query delays; no personal log content is saved in the fixture.
+- The fix allows one in-flight request per active selection and accepts its response despite intervening refresh notifications. Changing range/model/timezone invalidates the previous selection; results carry their request key, so old totals and charts are not displayed under a new label. Existing loading/error/retry states are used.
+- `node scripts/build.mjs` and `npm run typecheck`: passed.
+- `npm run test:range-refresh`: passed slow weekly/monthly responses, at most one concurrent request per stable selection, loading-state consistency, rapid selection changes, timezone changes, and failure/retry. Added to Windows CI. The initial browser fixture needed file-module access enabled; fixed its local test launch before reproducing the defect.
+- `npm run test:ui`: passed existing ranges, model filtering, empty states, settings/themes/languages, MCP tools, incremental updates and detail-process exit.
+- Initial debugger-assisted checks did not reproduce the issue; actual collector timings plus deterministic response-starvation reproduction established the cause. No change to background throttling was needed.
+- Existing dependencies/runtime were reused. Temporary scripts and reports are under `tests/tmp/`; no installed application files, personal preferences or raw logs were modified. No release or push is included in this fix.
+
 ## v0.1.6 — watcher-only startup release packaging
 
 Input: the previously validated watcher-only startup changes below, now authorized for release as 0.1.6. The release-version script updated only root package versions in the dependency lock; dependencies and functional test evidence were reused.

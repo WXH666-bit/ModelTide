@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = resolve('tests/tmp/range-refresh');
+await mkdir(root, { recursive: true });
+const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--allow-file-access-from-files'] });
+try {
+  const page = await browser.newPage({ viewport: { width: 420, height: 560 } });
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    const host = { expanded: true, attached: true, settings: { timezone: 'UTC', language: 'zh-CN', theme: 'dark', offset: null, launchAtLogin: false, followCodex: false, alwaysOnTop: true, onlyInCodex: true } };
+    const listeners = new Set();
+    const state = window.rangeTest = { pending: {}, maxPending: {}, calls: [], failures: false, delay: { today: 20, '7d': 450, '30d': 650 } };
+    // Scale the production 2s notification / >2s query timings down for a deterministic race.
+    setInterval(() => { for (const fn of listeners) fn(structuredClone(host)); }, 200);
+    window.modeltide = {
+      state: async () => structuredClone(host),
+      settings: async values => { Object.assign(host.settings, values); for (const fn of listeners) fn(structuredClone(host)); return structuredClone(host.settings); },
+      subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+      action: async () => {},
+      query: q => {
+        const key = JSON.stringify(q);
+        state.pending[key] = (state.pending[key] || 0) + 1;
+        state.maxPending[key] = Math.max(state.maxPending[key] || 0, state.pending[key]);
+        state.calls.push(structuredClone(q));
+        const fail = state.failures;
+        return new Promise((resolve, reject) => setTimeout(() => {
+          state.pending[key]--;
+          if (fail) { reject(Error('Synthetic query failed')); return; }
+          const days = q.range === '7d' ? 7 : q.range === '30d' ? 30 : 1;
+          const total = (days === 7 ? 360 : days === 30 ? 840 : 120) + (q.timezone === 'Asia/Shanghai' ? 10 : 0);
+          const summary = { input: total, output: 0, cached: 0, reasoning: 0, total, sessions: days === 1 ? 1 : days === 7 ? 2 : 3 };
+          resolve({ query: { ...q, timezone: q.timezone || host.settings.timezone, start: '2026-11-01', end: '2026-11-30' }, summary,
+            models: [{ model: 'synthetic', ...summary, share: 1 }], availableModels: ['synthetic'],
+            buckets: Array.from({ length: days === 1 ? 24 : days }, (_, i) => ({ key: String(i), label: String(i), total: i === 0 ? total : null })),
+            coverage: { first: '2026-11-01T00:00:00Z', last: '2026-11-30T00:00:00Z', state: 'available', issues: 0, files: 3, processedFiles: 3, message: '' }, updatedAt: new Date().toISOString() });
+        }, state.delay[q.range] ?? 20));
+      }
+    };
+  });
+  const runtime = process.env.MODELTIDE_TEST_RUNTIME || resolve('dist');
+  await page.goto(pathToFileURL(join(runtime, 'ui/index.html')).href);
+  await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '120');
+  await page.getByRole('button', { name: '近 7 天', exact: true }).click();
+  if (process.env.MODELTIDE_EXPECT_RANGE_BUG === '1') {
+    await page.waitForTimeout(1800);
+    assert.equal(await page.locator('.total-line strong').textContent(), '120');
+    assert.equal(await page.locator('.trend h2').textContent(), '今日潮汐');
+    console.log('REPRODUCED: selected 7 days but today totals/hourly chart remain while overlapping refreshes discard completed queries.');
+  } else {
+    assert.equal(await page.locator('.total-line strong').textContent(), '—', 'new range must not display today totals');
+    assert.equal(await page.locator('.trend').count(), 0, 'old chart must not be relabeled with the new range');
+    await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '360', undefined, { timeout: 3000 });
+    assert.equal(await page.locator('.trend h2').textContent(), '每日潮汐');
+    await page.getByRole('button', { name: '近 30 天', exact: true }).click();
+    assert.equal(await page.locator('.total-line strong').textContent(), '—');
+    await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '840', undefined, { timeout: 3000 });
+    assert.equal(await page.locator('.trend .chart-hit').count(), 30);
+    await page.screenshot({ path: join(root, 'month.png') });
+    const max = await page.evaluate(() => Math.max(...Object.values(window.rangeTest.maxPending)));
+    assert.equal(max, 1, 'notifications must not overlap queries for the same selection');
+    // A slow response from a previous selection must not overwrite a faster newer selection.
+    await page.getByRole('button', { name: '近 7 天', exact: true }).click();
+    await page.getByRole('button', { name: '今天', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '120');
+    await page.waitForTimeout(800);
+    assert.equal(await page.locator('.total-line strong').textContent(), '120');
+    await page.getByRole('button', { name: '近 30 天', exact: true }).click();
+    await page.evaluate(() => window.modeltide.settings({ timezone: 'Asia/Shanghai' }));
+    await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '850', undefined, { timeout: 3000 });
+    await page.waitForTimeout(800);
+    assert.equal(await page.locator('.total-line strong').textContent(), '850');
+    await page.evaluate(() => { window.rangeTest.failures = true; });
+    await page.getByRole('button', { name: '近 7 天', exact: true }).click();
+    await page.getByRole('alert').waitFor();
+    assert.equal(await page.locator('.total-line strong').textContent(), '—');
+    await page.evaluate(() => { window.rangeTest.failures = false; });
+    await page.getByRole('button', { name: '重试', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '370', undefined, { timeout: 3000 });
+    assert.deepEqual(errors, []);
+    await writeFile(join(root, 'report.json'), JSON.stringify({ passed: true, slowQueriesSurviveRefresh: true, staleResultsHidden: true, rapidSwitches: true, timezoneSwitch: true, retry: true, maxConcurrentPerSelection: max }, null, 2));
+    console.log('PASS: slow 7/30-day queries, refresh coalescing, loading state, stale responses, timezone change and retry.');
+  }
+} finally { await browser.close(); }

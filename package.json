@@ -1,6 +1,6 @@
 {
   "name": "modeltide",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "license": "MIT",
   "author": "WXH666-bit",
@@ -15,6 +15,7 @@
     "installer": "node scripts/build-installer.mjs",
     "icons": "powershell -NoProfile -File scripts/build-icons.ps1",
     "test:ui": "node tests/ui.mjs",
+    "test:range-refresh": "node tests/range-refresh.mjs",
     "test:native": "node tests/native.mjs",
     "test:packaged": "node tests/packaged.mjs",
     "test:updater": "node tests/updater.mjs",

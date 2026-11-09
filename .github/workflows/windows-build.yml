@@ -34,6 +34,8 @@ jobs:
         run: npm run package
       - name: UI and MCP regression tests
         run: npm run test:ui
+      - name: Slow history query and refresh regression tests
+        run: npm run test:range-refresh
       - name: Native updater tests
         run: npm run test:updater
       - name: Codex lifecycle tests

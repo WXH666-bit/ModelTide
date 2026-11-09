@@ -32,7 +32,7 @@ export default function Panel({ host }: { host: HostState }) {
   const language = host.settings.language ?? 'zh-CN';
   const text = (key: MessageKey, values?: Record<string, string | number>) => t(language, key, values);
   const [q, setQ] = useState<Query>({ range: 'today' });
-  const [data, setData] = useState<Usage>();
+  const [loaded, setLoaded] = useState<{ key: string; value: Usage }>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -41,17 +41,32 @@ export default function Panel({ host }: { host: HostState }) {
   const [zoneBusy, setZoneBusy] = useState(false);
   const [zoneError, setZoneError] = useState('');
   const [zoneSearch, setZoneSearch] = useState('');
-  const sequence = useRef(0);
-  const load = useCallback(async () => {
-    const id = ++sequence.current; setBusy(true);
-    try { const result = await bridge.query(q); if (id === sequence.current) { setData(result); setError(''); } }
-    catch (e: any) { if (id === sequence.current) setError(e.message); }
-    finally { if (id === sequence.current) setBusy(false); }
-  }, [q, host.settings.timezone]);
-  useEffect(() => { void load(); return bridge.subscribe(() => void load()); }, [load]);
+  const queryKey = JSON.stringify({ ...q, timezone: host.settings.timezone });
+  // Never label a previous range's totals/chart with the newly selected range.
+  const data = loaded?.key === queryKey ? loaded.value : undefined;
+  const refresh = useRef<() => Promise<void>>(async () => {});
+  const load = useCallback(() => refresh.current(), []);
+  useEffect(() => {
+    let active = true, inFlight = false;
+    const run = async () => {
+      // State notifications arrive every 2s. A slower query must be allowed to
+      // finish, instead of being invalidated by every subsequent notification.
+      if (!active || inFlight) return;
+      inFlight = true; setBusy(true);
+      try {
+        const result = await bridge.query(JSON.parse(queryKey));
+        if (active) { setLoaded({ key: queryKey, value: result }); setError(''); }
+      } catch (e: any) { if (active) setError(e.message); }
+      finally { inFlight = false; if (active) setBusy(false); }
+    };
+    refresh.current = run; setError(''); void run();
+    const unsubscribe = bridge.subscribe(() => void run());
+    return () => { active = false; unsubscribe(); };
+  }, [queryKey]);
   const chooseRange = (range: Range) => setQ(old => ({ ...old, range, ...(range === 'custom' ? { start: data?.query.start, end: data?.query.end } : {}) }));
   const change = async (value: Parameters<typeof bridge.settings>[0]) => { try { await bridge.settings(value); setError(''); } catch (e: any) { setError(e.message); } };
   const summary = data?.summary;
+  const availableModels = data?.availableModels ?? loaded?.value.availableModels ?? [];
   const ranges = rangeKeys.map(([key, label]) => [key, text(label)] as const);
   const filteredZones = timezones.filter(zone => (zone.id + ' ' + zone['zh-CN'] + ' ' + zone.en).toLowerCase().includes(zoneSearch.trim().toLowerCase()));
   const customZone = zoneSearch.trim();
@@ -99,10 +114,10 @@ export default function Panel({ host }: { host: HostState }) {
       </section> : <>
         <nav className="range-tabs" aria-label={text('ranges')}>{ranges.map(([value, label]) => <button key={value} aria-pressed={q.range === value} className={q.range === value ? 'active' : ''} onClick={() => chooseRange(value)}>{label}</button>)}</nav>
         {q.range === 'custom' && <div className="custom-range"><input aria-label={text('startDate')} type="date" value={q.start ?? ''} onChange={e => setQ({ ...q, start: e.target.value })}/><span>—</span><input aria-label={text('endDate')} type="date" value={q.end ?? ''} onChange={e => setQ({ ...q, end: e.target.value })}/></div>}
-        <div className="scope-line"><span className="scope-tag">{text('localCodex')}</span><select aria-label={text('modelFilter')} value={q.model ?? ''} onChange={e => setQ({ ...q, model: e.target.value || undefined })}><option value="">{text('allModels')}</option>{data?.availableModels.map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-        <section className="total-block"><div><span className="eyebrow">{text('usage', { range: ranges.find(r => r[0] === q.range)?.[1] ?? '' })}</span><div className="total-line" title={exact(summary?.total) + ' Tokens'}><strong>{compact(summary?.total)}</strong><span>TOKENS</span><svg className="burst" viewBox="0 0 45 45" aria-hidden="true"><path d="M6 31 19 25 13 17 28 18 28 5M25 34 38 28M36 12 40 7"/></svg></div></div><div className="session-count"><strong>{summary ? summary.sessions : '—'}</strong><span>{text('sessions')}</span></div></section>
+        <div className="scope-line"><span className="scope-tag">{text('localCodex')}</span><select aria-label={text('modelFilter')} value={q.model ?? ''} onChange={e => setQ({ ...q, model: e.target.value || undefined })}><option value="">{text('allModels')}</option>{q.model && !availableModels.includes(q.model) && <option value={q.model}>{q.model}</option>}{availableModels.map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+        <section className="total-block" aria-busy={busy}><div><span className="eyebrow">{text('usage', { range: ranges.find(r => r[0] === q.range)?.[1] ?? '' })}</span><div className="total-line" title={exact(summary?.total) + ' Tokens'}><strong>{compact(summary?.total)}</strong><span>TOKENS</span><svg className="burst" viewBox="0 0 45 45" aria-hidden="true"><path d="M6 31 19 25 13 17 28 18 28 5M25 34 38 28M36 12 40 7"/></svg></div></div><div className="session-count"><strong>{summary ? summary.sessions : '—'}</strong><span>{text('sessions')}</span></div></section>
         <section className="metrics" aria-label={text('metrics')}>{(['input', 'output', 'cached', 'reasoning'] as const).map(key => <div key={key} title={text((key + 'Hint') as MessageKey) + ' · ' + exact(summary?.[key])}><span>{text(key)}</span><strong>{compact(summary?.[key])}</strong></div>)}</section>
-        {data ? <Trend data={data} language={language}/> : <div className="pending">{text('loading')}</div>}
+        {data ? <Trend data={data} language={language}/> : !error && <div className="pending" role="status">{text('loading')}</div>}
         <section className="models"><div className="section-head"><h2>{text('models')}</h2><span>{text('modelCount', { count: data?.models.length ?? 0 })}</span></div>{data?.models.length ? <ol>{data.models.map((row, i) => <li key={row.model}><span className="rank">{String(i + 1).padStart(2, '0')}</span><div className="model-info"><span className="model-name" title={row.model}>{row.model === 'unknown' ? text('unknownModel') : row.model}</span><div className="model-track"><i style={{ width: row.share * 100 + '%' }}/></div></div><div className="model-value" title={exact(row.total)}><strong>{compact(row.total)}</strong><span>{(row.share * 100).toFixed(1)}%</span></div></li>)}</ol> : <p className="empty">{text(data?.coverage.state === 'indexing' ? 'indexing' : 'empty')}</p>}</section>
       </>}
       {(error || host.error) && <div className="error" role="alert">{error || host.error}<button onClick={() => void load()}>{text('retry')}</button></div>}

@@ -11,7 +11,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 420, height: 560 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
-    const host = { expanded: true, attached: true, settings: { timezone: 'UTC', language: 'zh-CN', theme: 'dark', offset: null, launchAtLogin: false, followCodex: false, alwaysOnTop: true, onlyInCodex: true } };
+    const host = { statisticsVersion: '1', refreshing: false, lastRefreshAt: null, nextRefreshAt: null, expanded: true, attached: true, settings: { refreshIntervalMinutes: 30, timezone: 'UTC', language: 'zh-CN', theme: 'dark', offset: null, launchAtLogin: false, followCodex: false, alwaysOnTop: true, onlyInCodex: true } };
     const listeners = new Set();
     const state = window.rangeTest = { pending: {}, maxPending: {}, calls: [], failures: false, delay: { today: 20, '7d': 450, '30d': 650 } };
     // Scale the production 2s notification / >2s query timings down for a deterministic race.
@@ -20,7 +20,7 @@ try {
       state: async () => structuredClone(host),
       settings: async values => { Object.assign(host.settings, values); for (const fn of listeners) fn(structuredClone(host)); return structuredClone(host.settings); },
       subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
-      action: async () => {},
+      action: async () => { host.statisticsVersion = String(Number(host.statisticsVersion) + 1); for (const fn of listeners) fn(structuredClone(host)); },
       query: q => {
         const key = JSON.stringify(q);
         state.pending[key] = (state.pending[key] || 0) + 1;
@@ -55,6 +55,14 @@ try {
     assert.equal(await page.locator('.trend').count(), 0, 'old chart must not be relabeled with the new range');
     await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '360', undefined, { timeout: 3000 });
     assert.equal(await page.locator('.trend h2').textContent(), '每日潮汐');
+    const count = await page.evaluate(() => window.rangeTest.calls.length);
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => window.rangeTest.calls.length), count, 'unchanged status must not request usage');
+    await page.evaluate(() => window.modeltide.settings({ theme: 'light', language: 'zh-CN' }));
+    assert.equal(await page.evaluate(() => window.rangeTest.calls.length), count, 'appearance changes must not request usage');
+    await page.getByRole('button', { name: '刷新', exact: true }).click();
+    await page.waitForTimeout(600);
+    assert.equal(await page.evaluate(() => window.rangeTest.calls.length), count + 1, 'new statistics version refreshes once');
     await page.getByRole('button', { name: '近 30 天', exact: true }).click();
     assert.equal(await page.locator('.total-line strong').textContent(), '—');
     await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '840', undefined, { timeout: 3000 });

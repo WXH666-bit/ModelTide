@@ -18,7 +18,7 @@ Logo 原图为 `src/ui/assets/logo-source.png`，轻量显示版本为 `logo.png
 
 源码工作目录、浏览器下载目录和程序安装目录彼此独立。若要将已安装的程序搬到其他磁盘，先退出并卸载旧程序，再在安装向导中选择新路径；用量数据和设置仍保存在 `%APPDATA%/ModelTide`。
 
-也可使用完整的 `release/win-unpacked` 文件夹并运行其中的 `ModelTide.exe`；不能只复制这个启动文件。这是原生常驻挂件，Electron 详情只在点击后启动，Esc 收起时退出详情进程。首次整理流式读取本机日志，随后每 10 秒只读取新增内容。顶部三条短线可拖动；面板标题也可拖动。手动覆盖安装或卸载前请关闭挂件，并临时关闭“跟随 Codex 启动”以释放侦测器文件。
+也可使用完整的 `release/win-unpacked` 文件夹并运行其中的 `ModelTide.exe`；不能只复制这个启动文件。这是原生常驻挂件，Electron 详情只在点击后启动，Esc 收起时退出详情进程。首次整理流式读取本机日志，随后默认每 30 分钟读取新增内容并统一更新今天、近 7 天和近 30 天的缓存。托盘及详情设置可选择 5、15、30、60、120 分钟，或自定义 1–1440 分钟；修改自动保存。点击刷新可立即更新，切换范围直接读取缓存。跨自然日或更换统计时区会刷新。顶部三条短线可拖动；面板标题也可拖动。手动覆盖安装或卸载前请关闭挂件，并临时关闭“跟随 Codex 启动”以释放侦测器文件。
 
 挂件为 48×84 DIP，默认贴在 Codex 最左侧窄栏的左下空白处，避开底部头像和按钮；采用独立窗口跟随实现视觉贴合，不修改 Codex 客户端。右击挂件或托盘图标可打开基本设置。
 
@@ -150,7 +150,7 @@ The 48×84 DIP native widget docks near the bottom of Codex's left rail. This is
 
 **Show only in Codex**, available in the tray and panel settings, is on by default. The widget hides when Codex is minimized, closed, or another app becomes active. Turn it off to also show the widget on the desktop and over other apps; it retains its last position while Codex is minimized or closed. Changes apply immediately and persist independently of **Start with Codex** and **Always on top**. Details can still be opened explicitly from the tray.
 
-Right-click the widget or its tray icon to open the usage panel, refresh, reset position, change always-on-top, choose a time zone or language, configure startup, or quit.
+Right-click the widget or its tray icon to open the usage panel, refresh, reset position, change always-on-top, choose a time zone or language, configure startup, or quit. Usage refreshes every 30 minutes by default; choose 5, 15, 30, 60 or 120 minutes, or a custom whole number from 1 to 1440, in the tray or panel settings. Changes save automatically. A single refresh updates the today, 7-day and 30-day caches together. Switching ranges reads cached results; Refresh updates immediately. A new local day or a statistics time-zone change also triggers a refresh.
 
 **Start watcher at sign-in** registers only the lightweight `ModelTideWatcher` in the current user's sign-in entries. It loads neither WPF nor Electron and never directly opens the widget. **Start with Codex** independently controls automatic startup: when enabled, the watcher checks Codex processes every two seconds and starts the widget and collector when Codex is present. When disabled, the widget can still be opened manually. Following without sign-in startup applies only to the current Windows session; enable both to keep following after a reboot. Turning off following keeps the watcher idle if sign-in startup remains enabled, otherwise it exits. Both options are off by default and require no administrator access. Reinstalling or manually launching restores sign-in entries from saved preferences and removes the legacy entry that directly launched the widget.
 

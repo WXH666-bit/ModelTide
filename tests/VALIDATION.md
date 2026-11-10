@@ -1,5 +1,19 @@
 # Validation
 
+## v0.1.8 — unified configurable refresh
+
+Input: main based on 57821e7f58d61ddf3ea093bd30362be000fb687d; package version 0.1.8. Existing dependencies and isolated test directories reused; personal logs, settings and installation were not modified.
+
+- Collector owns the refresh schedule (30 minutes by default, 1–1440 whole minutes); one incremental scan warms today/7-day/30-day snapshots, then publishes one statistics version. Common snapshots are pinned; other queries have a six-entry bound. Light status polls do not scan or aggregate.
+- Added coalescing, local-day/timezone invalidation, interval changes, stale-data/error handling, immediate startup/manual refresh and sleep catch-up. MCP query arguments remain compatible. The widget omits unchanged usage payloads; renderer queries only on selection or statistics-version changes.
+- Tray and bilingual panel offer interval settings. Removed the final coverage-warning sentence from the panel footer while retaining backend accuracy metadata, coverage dates, timezone and update time.
+- `npm run typecheck`: passed. `npm test`: 21/21 passed; targeted `node --import tsx --test tests/refresh.test.ts tests/theme-settings.test.ts` passed after scheduler changes, with the RPC test rechecked after the shutdown change. Controllable-clock tests cover scheduling, DST/midnight, timezone changes, bounded caches, coalescing, failure/retry, sleep and stopping. RPC checks cover interval validation/persistence/restart, conditional snapshots and refresh acknowledgement/version publication.
+- `node scripts/build.mjs` and `node scripts/build-native.mjs`: passed. `npm run test:range-refresh`: passed slow historical queries, unchanged state/appearance causing no queries, manual version notification, rapid switches, loading, timezone and retry.
+- `npm run test:ui`: passed against final panel, including preset/custom interval save and persistence, Chinese/English, footer removal, themes/ranges/filtering/timezones, MCP reconciliation, manual refresh of all three ranges and Escape exit. The first run exposed a delayed settings notification overwriting typed custom minutes; editing now retains the draft and the regression passed. Screenshots reviewed in tests/tmp/ui.
+- `npm run test:native`: passed against v0.1.8 native binaries and final collector: startup switch matrix, watcher-only sign-in, Codex exit/reopen, multiple Codex processes, manual exit, updating and owner shutdown. Adjusted asynchronous-refresh assertions to wait for publication. No personal installation or registry entries were changed.
+- Local Electron packaging succeeded; Node license fetch encountered ECONNRESET. Native tests used the available Node executable and current collector. Published installer/artifacts are built by GitHub Actions, not the incomplete local packaging attempt.
+- Manual installer automatic shutdown of a running watcher remains outside this change. The existing tray updater coordinates shutdown; manual upgrades must stop the watcher first.
+
 ## v0.1.7 — slow history refresh release
 
 The user authorized pushing the validated fix below and building the installer in GitHub Actions. Package and root lock versions are 0.1.7; dependencies are unchanged. The existing typecheck, slow-query reproduction/regression and UI/MCP results below apply to the unchanged functional source. The tag workflow reruns required checks and publishes the installer; the local deliverable is downloaded from that same release rather than rebuilding a second installer.

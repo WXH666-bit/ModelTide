@@ -126,7 +126,13 @@
       "readFailed": "读取失败",
       "invalidRange": "无效的日期范围",
       "invalidDates": "请选择有效的开始和结束日期",
-      "rangeTooLong": "单次查询最多支持 367 个自然日"
+      "rangeTooLong": "单次查询最多支持 367 个自然日",
+      "refreshInterval": "自动刷新间隔",
+      "refreshMinutes": "{minutes} 分钟",
+      "customRefresh": "自定义间隔（分钟）",
+      "refreshHint": "挂件和面板同步刷新；修改后自动保存。需要最新数据时可立即刷新。",
+      "invalidRefreshInterval": "刷新间隔须为 1–1440 分钟的整数",
+      "refreshing": "正在刷新…"
     },
     "en": {
       "today": "Today",
@@ -254,7 +260,13 @@
       "readFailed": "Could not read usage records",
       "invalidRange": "Invalid date range",
       "invalidDates": "Choose valid start and end dates",
-      "rangeTooLong": "A query can cover at most 367 calendar days"
+      "rangeTooLong": "A query can cover at most 367 calendar days",
+      "refreshInterval": "Automatic refresh interval",
+      "refreshMinutes": "{minutes} minutes",
+      "customRefresh": "Custom interval (minutes)",
+      "refreshHint": "The widget and panel refresh together. Changes save automatically; refresh now for the latest data.",
+      "invalidRefreshInterval": "Refresh interval must be a whole number from 1 to 1440 minutes",
+      "refreshing": "Refreshing…"
     }
   },
   "timezones": [

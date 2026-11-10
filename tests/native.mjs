@@ -82,6 +82,7 @@ try {
   assert.equal((await request('state')).settings.timezone, 'Asia/Shanghai');
   assert.equal((await request('state')).settings.alwaysOnTop, false);
   assert.equal((await request('state')).settings.language, 'en');
+  await until(async () => !(await request('health')).indexing);
   assert.match((await request('snapshot')).usage.coverage.message, /Local records/);
   assert.equal(JSON.parse(await readFile(settingsPath, 'utf8')).language, 'en');
   await assert.rejects(() => request('settings', { language: 'invalid' }), /Unsupported interface language/);
@@ -98,6 +99,7 @@ try {
   codex = launch(stub);
   const reopened = await until(() => request('health'));
   assert.notEqual(reopened.pid, health.pid);
+  await until(async () => !(await request('health')).indexing);
   assert.equal((await request('query')).summary.total, 120, 'usage survives shutdown and restart without duplication');
   await request('open');
   const detailPid = await until(() => {

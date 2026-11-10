@@ -29,12 +29,23 @@ test('collector restores saved themes, migrates legacy preferences and rejects i
   try {
     await writeFile(file, JSON.stringify({ language: 'en', followCodex: false }));
     await start();
+    assert.equal((await request('state')).settings.refreshIntervalMinutes, 30);
     assert.equal((await request('state')).settings.theme, 'violet');
-    await request('settings', { theme: 'light' });
+    await request('settings', { theme: 'light', refreshIntervalMinutes: 45 });
+    await assert.rejects(request('settings', { refreshIntervalMinutes: 1.5 }), /whole number/);
+    assert.equal((await request('state')).settings.refreshIntervalMinutes, 45);
     assert.equal(JSON.parse(await readFile(file, 'utf8')).theme, 'light');
     await assert.rejects(request('settings', { theme: 'invalid' }), /Unsupported interface theme/);
     assert.equal((await request('state')).settings.theme, 'light');
     await stop(); await start();
+    assert.equal((await request('state')).settings.refreshIntervalMinutes, 45, 'interval survives restart');
+    for (let i = 0; i < 50 && (await request('health')).indexing; i++) await wait(20);
+    const snapshot = await request('snapshot');
+    assert.equal((await request('snapshot', { snapshotKey: snapshot.snapshotKey })).usage, null, 'unchanged widget polls omit usage');
+    const accepted = await request('refresh'); assert.equal(accepted.accepted, true);
+    for (let i = 0; i < 50 && (await request('state')).statisticsVersion === snapshot.statisticsVersion; i++) await wait(20);
+    const updated = await request('snapshot', { snapshotKey: snapshot.snapshotKey });
+    assert.ok(updated.usage); assert.notEqual(updated.statisticsVersion, snapshot.statisticsVersion);
     assert.equal((await request('state')).settings.theme, 'light', 'theme survives a full collector restart');
     await stop();
     await writeFile(file, JSON.stringify({ language: 'en', followCodex: false, theme: 'future-theme' }));

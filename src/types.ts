@@ -11,13 +11,14 @@ export interface Usage {
   coverage: { first: string | null; last: string | null; state: 'indexing' | 'partial' | 'available' | 'empty'; issues: number; files: number; processedFiles: number; message: string };
   updatedAt: string | null;
 }
-export interface Settings { timezone: string; language: import('./locale').Language; theme: import('./theme').ThemeId; offset: { x: number; y: number } | null; launchAtLogin: boolean; followCodex: boolean; alwaysOnTop: boolean; onlyInCodex: boolean }
-export interface HostState { expanded: boolean; attached: boolean; settings: Settings; error?: string }
+export interface Settings { refreshIntervalMinutes: number; timezone: string; language: import('./locale').Language; theme: import('./theme').ThemeId; offset: { x: number; y: number } | null; launchAtLogin: boolean; followCodex: boolean; alwaysOnTop: boolean; onlyInCodex: boolean }
+export interface RefreshStatus { statisticsVersion: string; refreshing: boolean; lastRefreshAt: string | null; nextRefreshAt: string | null }
+export interface HostState extends RefreshStatus { expanded: boolean; attached: boolean; settings: Settings; error?: string }
 export interface Bridge {
   query(q: Query): Promise<Usage>;
   state(): Promise<HostState>;
   action(action: 'toggle' | 'collapse' | 'refresh' | 'reset' | 'quit' | 'drag-start' | 'drag-end'): Promise<void>;
-  settings(settings: Partial<Pick<Settings, 'timezone' | 'language' | 'theme' | 'launchAtLogin' | 'followCodex' | 'alwaysOnTop' | 'onlyInCodex'>>): Promise<Settings>;
+  settings(settings: Partial<Pick<Settings, 'refreshIntervalMinutes' | 'timezone' | 'language' | 'theme' | 'launchAtLogin' | 'followCodex' | 'alwaysOnTop' | 'onlyInCodex'>>): Promise<Settings>;
   subscribe(callback: (state: HostState) => void): () => void;
 }
 declare global { interface Window { modeltide: Bridge } }

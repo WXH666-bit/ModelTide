@@ -43,7 +43,16 @@ try {
   assert.equal(await page.locator('.total-line strong').textContent(), '12.9M');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(await page.evaluate(async () => (await window.modeltide.state()).settings.theme), 'violet', 'legacy settings keep the original theme');
+  assert.equal(await page.evaluate(async () => (await window.modeltide.state()).settings.refreshIntervalMinutes), 30);
+  assert.equal(await page.locator('footer').innerText().then(t => /仅本机保留记录|归属待确认/.test(t)), false);
   await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('combobox', { name: '自动刷新间隔', exact: true }).selectOption('60');
+  await page.waitForFunction(async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 60);
+  await page.getByRole('combobox', { name: '自动刷新间隔', exact: true }).selectOption('custom');
+  await page.getByRole('spinbutton', { name: '自定义间隔（分钟）', exact: true }).fill('45');
+  await page.getByRole('spinbutton', { name: '自定义间隔（分钟）', exact: true }).press('Enter');
+  await page.waitForFunction(async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 45);
+  await assert.rejects(() => page.evaluate(() => window.modeltide.settings({ refreshIntervalMinutes: 0 })), /1–1440/);
   for (const [id, label] of [['dark', '深色'], ['light', '浅色'], ['violet', '龙娘淡紫']]) {
     await page.getByRole('radio', { name: label, exact: true }).click();
     await page.waitForFunction(id => document.documentElement.dataset.theme === id, id);
@@ -127,6 +136,7 @@ try {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.screenshot({ path: join(root, 'settings-en.png') });
   const persisted = JSON.parse(await (await import('node:fs/promises')).readFile(join(root, 'data/settings.json'), 'utf8'));
+  assert.equal(persisted.refreshIntervalMinutes, 45);
   assert.equal(persisted.language, 'en'); assert.equal(persisted.timezone, 'Asia/Shanghai');
   assert.equal(persisted.onlyInCodex, false); assert.equal(persisted.theme, 'light');
   await page.reload();
@@ -151,10 +161,14 @@ try {
   const opened = await client.callTool({ name: 'open_usage_widget', arguments: {} }); assert.equal(opened.structuredContent.opened, true);
   await page.locator('.panel').waitFor();
   const expandedMetrics = await app.evaluate(({ app }) => app.getAppMetrics());
-  // Verify background scan sees appended data within the promised fifteen seconds.
+  // Queries do not scan: appended records stay unchanged until a manual refresh publishes all ranges.
   const next = { type: 'event_msg', timestamp: stamp(0), payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input + 100, output_tokens: output + 20, cached_input_tokens: input * .8, reasoning_output_tokens: output * .5 } } } };
   const addedAt = Date.now(); await appendFile(file, JSON.stringify(next) + '\n');
+  assert.equal((await page.evaluate(() => window.modeltide.query({ range: 'today' }))).summary.total, 12900000);
+  await page.getByRole('button', { name: '刷新', exact: true }).click();
   await page.waitForFunction(async () => (await window.modeltide.query({ range: 'today' })).summary?.total === 12900120, undefined, { timeout: 15000 });
+  for (const range of ['7d', '30d']) assert.equal((await page.evaluate(range => window.modeltide.query({ range }), range)).summary.total, 12900120);
+  await page.waitForFunction(() => document.querySelector('.total-line')?.getAttribute('title')?.includes('12,900,120'));
   assert.equal(errors.length, 0, errors.join('\n'));
   await writeFile(join(root, 'report.json'), JSON.stringify({ passed: true, rendererErrors: errors, updateLatencyMs: Date.now() - addedAt, expandedMetrics, oneWindow: true }, null, 2));
   await client.close(); client = null;

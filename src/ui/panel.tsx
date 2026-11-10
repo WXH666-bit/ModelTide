@@ -4,9 +4,28 @@ import { coverageText, t, timezones, type Language, type MessageKey } from '../l
 import { DragHandle } from './components';
 import { compact, exact } from './format';
 import { validTimezone } from '../time';
+import { validRefreshMinutes } from '../refresh-settings';
 import { themes, themeIds, defaultTheme } from '../theme';
 const bridge = window.modeltide;
 const rangeKeys: [Range, MessageKey][] = [['today', 'today'], ['7d', 'week'], ['30d', 'month30'], ['month', 'month'], ['custom', 'custom']];
+
+function RefreshSetting({ minutes, language, onChange }: { minutes: number; language: Language; onChange: (v: { refreshIntervalMinutes: number }) => Promise<void> }) {
+  const presets = [5, 15, 30, 60, 120];
+  const [custom, setCustom] = useState(!presets.includes(minutes));
+  const [draft, setDraft] = useState(String(minutes));
+  const [invalid, setInvalid] = useState(false);
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) { setDraft(String(minutes)); setCustom(!presets.includes(minutes)); } }, [minutes]);
+  const save = async () => { const value = Number(draft); setInvalid(!validRefreshMinutes(value)); if (validRefreshMinutes(value)) { if (value !== minutes) await onChange({ refreshIntervalMinutes: value }); editing.current = false; setDraft(String(value)); } };
+  return <div>
+    <label>{t(language, 'refreshInterval')}<select aria-label={t(language, 'refreshInterval')} value={custom ? 'custom' : String(minutes)} onChange={e => { const isCustom = e.target.value === 'custom'; setCustom(isCustom); setInvalid(false); if (!isCustom) void onChange({ refreshIntervalMinutes: Number(e.target.value) }); }}>
+      {presets.map(value => <option key={value} value={value}>{t(language, 'refreshMinutes', { minutes: value })}</option>)}<option value="custom">{t(language, 'custom')}</option>
+    </select></label>
+    {custom && <label>{t(language, 'customRefresh')}<input aria-label={t(language, 'customRefresh')} type="number" min="1" max="1440" step="1" value={draft} onChange={e => { editing.current = true; setDraft(e.target.value); }} onBlur={() => void save()} onKeyDown={e => { if (e.key === 'Enter') void save(); }}/></label>}
+    {invalid && <p role="alert">{t(language, 'invalidRefreshInterval')}</p>}
+    <p className="theme-help">{t(language, 'refreshHint')}</p>
+  </div>;
+}
 
 function Trend({ data, language }: { data: Usage; language: Language }) {
   const [hovered, setHovered] = useState<number | null>(null);
@@ -47,20 +66,24 @@ export default function Panel({ host }: { host: HostState }) {
   const refresh = useRef<() => Promise<void>>(async () => {});
   const load = useCallback(() => refresh.current(), []);
   useEffect(() => {
-    let active = true, inFlight = false;
+    let active = true, inFlight = false, pending = false;
+    let version = host.statisticsVersion;
     const run = async () => {
       // State notifications arrive every 2s. A slower query must be allowed to
       // finish, instead of being invalidated by every subsequent notification.
-      if (!active || inFlight) return;
+      if (!active) return;
+      if (inFlight) { pending = true; return; }
       inFlight = true; setBusy(true);
       try {
         const result = await bridge.query(JSON.parse(queryKey));
         if (active) { setLoaded({ key: queryKey, value: result }); setError(''); }
       } catch (e: any) { if (active) setError(e.message); }
-      finally { inFlight = false; if (active) setBusy(false); }
+      finally { inFlight = false; if (active) { setBusy(false); if (pending) { pending = false; void run(); } } }
     };
     refresh.current = run; setError(''); void run();
-    const unsubscribe = bridge.subscribe(() => void run());
+    const unsubscribe = bridge.subscribe(state => {
+      if (state.statisticsVersion !== version) { version = state.statisticsVersion; void run(); }
+    });
     return () => { active = false; unsubscribe(); };
   }, [queryKey]);
   const chooseRange = (range: Range) => setQ(old => ({ ...old, range, ...(range === 'custom' ? { start: data?.query.start, end: data?.query.end } : {}) }));
@@ -93,6 +116,7 @@ export default function Panel({ host }: { host: HostState }) {
           </label>)}</div>
           <p className="theme-help">{text('themeHint')}</p>
         </fieldset>
+        <RefreshSetting minutes={host.settings.refreshIntervalMinutes ?? 30} language={language} onChange={change}/>
         <label>{text('language')}<select aria-label={text('language')} value={language} onChange={e => void change({ language: e.target.value as Language })}><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
         <div className="timezone-setting">
           <span id="timezone-label">{text('timezone')}</span>
@@ -120,13 +144,12 @@ export default function Panel({ host }: { host: HostState }) {
         {data ? <Trend data={data} language={language}/> : !error && <div className="pending" role="status">{text('loading')}</div>}
         <section className="models"><div className="section-head"><h2>{text('models')}</h2><span>{text('modelCount', { count: data?.models.length ?? 0 })}</span></div>{data?.models.length ? <ol>{data.models.map((row, i) => <li key={row.model}><span className="rank">{String(i + 1).padStart(2, '0')}</span><div className="model-info"><span className="model-name" title={row.model}>{row.model === 'unknown' ? text('unknownModel') : row.model}</span><div className="model-track"><i style={{ width: row.share * 100 + '%' }}/></div></div><div className="model-value" title={exact(row.total)}><strong>{compact(row.total)}</strong><span>{(row.share * 100).toFixed(1)}%</span></div></li>)}</ol> : <p className="empty">{text(data?.coverage.state === 'indexing' ? 'indexing' : 'empty')}</p>}</section>
       </>}
-      {(error || host.error) && <div className="error" role="alert">{error || host.error}<button onClick={() => void load()}>{text('retry')}</button></div>}
+      {(error || host.error) && <div className="error" role="alert">{error || host.error}<button onClick={() => void (host.error ? bridge.action('refresh').catch(e => setError(e.message)) : load())}>{text('retry')}</button></div>}
     </div>
     <footer>
-      <div className="freshness"><span className={data?.coverage.state === 'partial' ? 'notice-light' : 'fresh-light'}/><span>{data?.coverage.state === 'indexing' ? coverage : data?.updatedAt ? text('updated', { time: new Intl.DateTimeFormat(language, { timeZone: host.settings.timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(data.updatedAt)) }) : text('waiting')}</span><button className="text-button" disabled={busy} onClick={() => void bridge.action('refresh').then(load)}>{text('refresh')}</button></div>
+      <div className="freshness"><span className={data?.coverage.state === 'partial' ? 'notice-light' : 'fresh-light'}/><span>{data?.coverage.state === 'indexing' ? coverage : data?.updatedAt ? text('updated', { time: new Intl.DateTimeFormat(language, { timeZone: host.settings.timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(data.updatedAt)) }) : text('waiting')}</span><button className="text-button" disabled={host.refreshing} onClick={() => void bridge.action('refresh').catch(e => setError(e.message))}>{text(host.refreshing ? 'refreshing' : 'refresh')}</button></div>
       <p>{text('coverage')} {formatDate(data?.coverage.first)} — {formatDate(data?.coverage.last)}</p>
       <button className="text-button current-timezone" title={text('timezoneHint')} onClick={() => setSettingsOpen(true)}>{text('currentTimezone')}: {timezones.find(zone => zone.id === host.settings.timezone)?.[language] ?? host.settings.timezone} · {host.settings.timezone}</button>
-      <p title={coverage}>{data?.coverage.state === 'indexing' ? text('afterIndexing') : coverage}</p>
     </footer>
   </main>;
 }

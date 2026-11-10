@@ -76,6 +76,10 @@ namespace ModelTide {
     private bool onlyInCodex = true;
     private double? offsetX, offsetY;
     private long commandSequence;
+    private string snapshotKey;
+    private Dictionary<string, object> lastUsage;
+    private int refreshMinutes = 30;
+    private readonly Dictionary<int, Forms.ToolStripMenuItem> intervalItems = new Dictionary<int, Forms.ToolStripMenuItem>();
     private Native.RECT targetRect;
     private bool standalone = Environment.GetEnvironmentVariable("MODELTIDE_TEST_STANDALONE") == "1";
     public Widget() {
@@ -125,6 +129,15 @@ namespace ModelTide {
       var menu = new Forms.ContextMenuStrip();
       menu.Items.Add(Locale.T("open"), null, (s, e) => Dispatcher.Invoke(new Action(OpenDetail)));
       menu.Items.Add(Locale.T("refreshStats"), null, async (s, e) => { try { await Entry.Rpc("refresh", null); await Update(); } catch {} });
+      var intervals = new Forms.ToolStripMenuItem(Locale.T("refreshInterval")); intervalItems.Clear();
+      foreach (int minutes in new[] { 5, 15, 30, 60, 120 }) {
+        int value = minutes;
+        var item = new Forms.ToolStripMenuItem(Locale.T("refreshMinutes").Replace("{minutes}", value.ToString())) { Checked = value == refreshMinutes };
+        item.Click += async (s, e) => await Setting(new { refreshIntervalMinutes = value });
+        intervals.DropDownItems.Add(item); intervalItems[value] = item;
+      }
+      intervals.DropDownItems.Add(Locale.T("customRefresh"), null, (s, e) => CustomRefreshInterval());
+      menu.Items.Add(intervals);
       menu.Items.Add(Locale.T("reset"), null, async (s, e) => { offsetX = offsetY = null; try { await Entry.Rpc("settings", new { offset = (object)null }); } catch {} Follow(); });
       menu.Items.Add(new Forms.ToolStripSeparator());
       var themes = new Forms.ToolStripMenuItem(Locale.T("theme")); themeItems.Clear();
@@ -162,6 +175,14 @@ namespace ModelTide {
       menu.Items.Add(Locale.T("quit"), null, (s, e) => Dispatcher.Invoke(new Action(Close)));
       Theme.ApplyMenu(menu);
       tray.ContextMenuStrip = menu; if (oldMenu != null) oldMenu.Dispose();
+    }
+    private void CustomRefreshInterval() {
+      using (var dialog = new Forms.Form { Text = Locale.T("customRefresh"), Width = 330, Height = 140, StartPosition = Forms.FormStartPosition.CenterScreen, FormBorderStyle = Forms.FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, TopMost = true }) {
+        var number = new Forms.NumericUpDown { Minimum = 1, Maximum = 1440, Value = refreshMinutes, Left = 18, Top = 18, Width = 270 };
+        number.ValueChanged += async (s, e) => await Setting(new { refreshIntervalMinutes = (int)number.Value });
+        dialog.Controls.Add(number);
+        dialog.ShowDialog();
+      }
     }
     private void RefreshUpdateMenu() {
       if (closing || updateItem == null) return;
@@ -215,15 +236,19 @@ namespace ModelTide {
     private async Task Update() {
       if (querying || closing) return; querying = true;
       try {
-        var result = await Entry.Rpc("snapshot", null);
+        var result = await Entry.Rpc("snapshot", new { snapshotKey = snapshotKey });
         if (closing) return;
-        var usage = (Dictionary<string, object>)result["usage"];
+        if (result["usage"] != null) lastUsage = (Dictionary<string, object>)result["usage"];
+        snapshotKey = Convert.ToString(result["snapshotKey"]);
+        var usage = lastUsage;
         var coverage = (Dictionary<string, object>)usage["coverage"];
         var summary = usage["summary"] as Dictionary<string, object>;
         var settings = (Dictionary<string, object>)result["settings"];
         string language = settings.ContainsKey("language") && Convert.ToString(settings["language"]) == "en" ? "en" : "zh-CN";
         bool themeChanged = Theme.Set(settings.ContainsKey("theme") ? Convert.ToString(settings["theme"]) : null);
         if (language != Locale.Language || themeChanged) { Locale.Language = language; Title = Locale.T("miniTitle"); SetupTray(); face.InvalidateVisual(); }
+        refreshMinutes = settings.ContainsKey("refreshIntervalMinutes") ? Convert.ToInt32(settings["refreshIntervalMinutes"]) : 30;
+        foreach (var interval in intervalItems) interval.Value.Checked = interval.Key == refreshMinutes;
         foreach (var theme in themeItems) theme.Value.Checked = theme.Key == Theme.Id;
         foreach (var zone in zoneItems) zone.Value.Checked = zone.Key == Convert.ToString(settings["timezone"]);
         if (settings.ContainsKey("followCodex")) followItem.Checked = Convert.ToBoolean(settings["followCodex"]);

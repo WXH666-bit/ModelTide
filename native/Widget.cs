@@ -14,7 +14,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
+
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
@@ -71,35 +71,42 @@ namespace ModelTide {
     private Process collector, detail;
     private IntPtr hwnd, target;
     private DateTime searchAfter = DateTime.MinValue;
-    private bool dragging, querying, closing;
+    private bool querying, closing;
     private bool readyToClose, watcherChecked;
     private bool onlyInCodex = true;
-    private double? offsetX, offsetY;
+    private readonly DispatcherTimer leave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
     private long commandSequence;
     private string snapshotKey;
     private Dictionary<string, object> lastUsage;
     private int refreshMinutes = 30;
     private readonly Dictionary<int, Forms.ToolStripMenuItem> intervalItems = new Dictionary<int, Forms.ToolStripMenuItem>();
-    private Native.RECT targetRect;
+    private int centerX, topY;
     private bool standalone = Environment.GetEnvironmentVariable("MODELTIDE_TEST_STANDALONE") == "1";
     public Widget() {
-      Title = Locale.T("miniTitle"); Width = 48; Height = 84; Left = 4; Top = 650;
+      Title = Locale.T("miniTitle"); Width = Face.PanelWidth; Height = Face.PanelHeight; Left = (SystemParameters.WorkArea.Width - Width) / 2; Top = SystemParameters.WorkArea.Top;
       WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true;
       Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = standalone; ShowActivated = false;
       Content = face;
-      SourceInitialized += (s, e) => { hwnd = new WindowInteropHelper(this).Handle; };
+      SourceInitialized += (s, e) => { hwnd = new WindowInteropHelper(this).Handle; Dock(); };
       Loaded += async (s, e) => { SetupTray(); StartCollector(); follow.Tick += (a, b) => Follow(); follow.Start(); poll.Tick += async (a, b) => await Update(); poll.Start(); await Update(); };
-      face.MouseLeftButtonDown += async (s, e) => {
-        if (e.GetPosition(face).Y < 11) {
-          dragging = true;
-          try { DragMove(); } finally { dragging = false; }
-          if (target != IntPtr.Zero && Native.IsWindowVisible(target) && !Native.IsIconic(target)) {
-            Native.RECT r; Native.GetWindowRect(hwnd, out r); Native.GetWindowRect(target, out targetRect);
-            double scale = Native.GetDpiForWindow(target) / 96.0;
-            offsetX = (r.left - targetRect.left) / scale; offsetY = (r.top - targetRect.top) / scale;
-            try { await Entry.Rpc("settings", new { offset = new { x = offsetX, y = offsetY } }); } catch {}
-          }
-        } else OpenDetail();
+      face.MouseEnter += (s, e) => { leave.Stop(); face.Expand(true); };
+      face.MouseLeave += (s, e) => leave.Start();
+      leave.Tick += (s, e) => {
+        // The acrylic region begins just below the screen edge. Keep the panel
+        // open while the pointer is parked on the original handle in that gap.
+        var cursor = Forms.Cursor.Position;
+        if (face.IsOpen && Face.HandleBounds.Contains(face.PointFromScreen(new Point(cursor.X, cursor.Y)))) return;
+        leave.Stop();
+        if (!face.IsMouseOver) face.Expand(false);
+      };
+      IsVisibleChanged += (s, e) => { if (!IsVisible) { leave.Stop(); face.Expand(false, false); } };
+      face.GlassChanged += enabled => Native.Glass(hwnd, enabled);
+      face.MouseLeftButtonUp += async (s, e) => {
+        switch (face.ActionAt(e.GetPosition(face))) {
+          case "refresh": await RefreshUsage(); break;
+          case "settings": OpenDetail(true); break;
+          default: OpenDetail(); break;
+        }
       };
       face.MouseRightButtonUp += (s, e) => { if (tray != null) tray.ContextMenuStrip.Show(Forms.Cursor.Position); };
       Closing += async (s, e) => {
@@ -108,7 +115,7 @@ namespace ModelTide {
         if (closing) return;
         closing = true; Hide();
         if (updateCancellation != null) updateCancellation.Cancel();
-        follow.Stop(); poll.Stop(); if (tray != null) tray.Dispose();
+        follow.Stop(); poll.Stop(); leave.Stop(); if (tray != null) tray.Dispose();
         if (detail != null) { try { detail.CloseMainWindow(); } catch {} }
         // Keep the widget mutex until its collector has flushed SQLite and exited.
         // The watcher cannot start the next owner against an old named pipe.
@@ -128,7 +135,7 @@ namespace ModelTide {
       var oldMenu = tray.ContextMenuStrip;
       var menu = new Forms.ContextMenuStrip();
       menu.Items.Add(Locale.T("open"), null, (s, e) => Dispatcher.Invoke(new Action(OpenDetail)));
-      menu.Items.Add(Locale.T("refreshStats"), null, async (s, e) => { try { await Entry.Rpc("refresh", null); await Update(); } catch {} });
+      menu.Items.Add(Locale.T("refreshStats"), null, async (s, e) => await RefreshUsage());
       var intervals = new Forms.ToolStripMenuItem(Locale.T("refreshInterval")); intervalItems.Clear();
       foreach (int minutes in new[] { 5, 15, 30, 60, 120 }) {
         int value = minutes;
@@ -138,7 +145,6 @@ namespace ModelTide {
       }
       intervals.DropDownItems.Add(Locale.T("customRefresh"), null, (s, e) => CustomRefreshInterval());
       menu.Items.Add(intervals);
-      menu.Items.Add(Locale.T("reset"), null, async (s, e) => { offsetX = offsetY = null; try { await Entry.Rpc("settings", new { offset = (object)null }); } catch {} Follow(); });
       menu.Items.Add(new Forms.ToolStripSeparator());
       var themes = new Forms.ToolStripMenuItem(Locale.T("theme")); themeItems.Clear();
       foreach (string theme in Theme.Ids) {
@@ -158,7 +164,7 @@ namespace ModelTide {
         item.Click += async (s, e) => await Setting(new { timezone = id });
         zones.DropDownItems.Add(item); zoneItems[id] = item;
       }
-      zones.DropDownItems.Add(Locale.T("moreSettings"), null, (s, e) => OpenDetail()); menu.Items.Add(zones);
+      zones.DropDownItems.Add(Locale.T("moreSettings"), null, (s, e) => OpenDetail(true)); menu.Items.Add(zones);
       var languages = new Forms.ToolStripMenuItem(Locale.T("language"));
       var chinese = new Forms.ToolStripMenuItem("简体中文") { Checked = Locale.Language == "zh-CN" };
       var english = new Forms.ToolStripMenuItem("English") { Checked = Locale.Language == "en" };
@@ -222,6 +228,12 @@ namespace ModelTide {
       try { await Entry.Rpc("settings", value); await Update(); }
       catch (Exception e) { tray.ShowBalloonTip(4000, "ModelTide", e.Message, Forms.ToolTipIcon.Warning); }
     }
+    private async Task RefreshUsage() {
+      if (face.Refreshing) return;
+      face.Refreshing = true;
+      try { await Entry.Rpc("refresh", null); await Update(); }
+      catch (Exception e) { face.Refreshing = false; face.Error(e.Message); }
+    }
     private void StartCollector() {
       try {
         string script = Path.Combine(Entry.Root, "resources", "collector.cjs");
@@ -231,7 +243,7 @@ namespace ModelTide {
         var info = new ProcessStartInfo(node, "--max-old-space-size=64 --max-semi-space-size=4 \"" + script + "\" --owner-pid=" + Process.GetCurrentProcess().Id) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Entry.Root };
         info.EnvironmentVariables["MODELTIDE_WIDGET_EXE"] = System.Reflection.Assembly.GetExecutingAssembly().Location;
         collector = Process.Start(info);
-      } catch (Exception e) { face.Set("!", Locale.T("nodeRequired") + ": " + e.Message); }
+      } catch (Exception e) { face.Error(Locale.T("nodeRequired") + ": " + e.Message); }
     }
     private async Task Update() {
       if (querying || closing) return; querying = true;
@@ -264,47 +276,42 @@ namespace ModelTide {
         startupItem.Checked = Convert.ToBoolean(settings["launchAtLogin"]);
         if (settings.ContainsKey("alwaysOnTop")) { topItem.Checked = Convert.ToBoolean(settings["alwaysOnTop"]); Topmost = topItem.Checked; }
         onlyInCodex = !settings.ContainsKey("onlyInCodex") || Convert.ToBoolean(settings["onlyInCodex"]); codexOnlyItem.Checked = onlyInCodex;
-        var saved = settings["offset"] as Dictionary<string, object>;
-        if (!dragging && saved != null) { offsetX = Convert.ToDouble(saved["x"]); offsetY = Convert.ToDouble(saved["y"]); }
-        string amount = summary == null ? (Convert.ToString(coverage["state"]) == "indexing" ? "···" : "—") : Compact(Convert.ToDouble(summary["total"]));
         string tooltip = summary == null ? Locale.T("noUsage") : Convert.ToDouble(summary["total"]).ToString("N0", CultureInfo.InvariantCulture) + " Tokens";
         tooltip += "\n" + Locale.T("timezone") + ": " + settings["timezone"] + "\n" + coverage["message"] + "\n" + Locale.T("clickHint");
-        if (result.ContainsKey("error") && result["error"] != null) tooltip = Convert.ToString(result["error"]);
-        face.Set(amount, tooltip);
+        face.Refreshing = Convert.ToBoolean(result["refreshing"]);
+        if (result["usage"] != null) face.SetUsage(summary, (System.Collections.IEnumerable)usage["buckets"], Convert.ToString(coverage["state"]) == "indexing");
+        face.Error(result.ContainsKey("error") ? Convert.ToString(result["error"]) : null);
+        face.Help = tooltip;
         Follow();
         long seq = Convert.ToInt64(result["commandSequence"]);
         if (seq != commandSequence) {
           commandSequence = seq;
-          switch (Convert.ToString(result["command"])) { case "open": OpenDetail(); break; case "reset": offsetX = offsetY = null; Follow(); break; case "quit": Close(); break; }
+          switch (Convert.ToString(result["command"])) { case "open": OpenDetail(); break; case "reset": Dock(); break; case "quit": Close(); break; }
         }
-      } catch (Exception e) { face.Set("···", Locale.T("connecting") + ": " + e.Message); }
+      } catch (Exception e) { face.Refreshing = false; face.Error(Locale.T("connecting") + ": " + e.Message); }
       finally { querying = false; }
     }
-    private static string Compact(double value) {
-      double scale = value >= 1e9 ? 1e9 : value >= 1e6 ? 1e6 : value >= 1e3 ? 1e3 : 1;
-      string unit = scale == 1e9 ? "B" : scale == 1e6 ? "M" : scale == 1e3 ? "K" : "";
-      return (value / scale).ToString(value / scale >= 100 || scale == 1 ? "0" : "0.#", CultureInfo.InvariantCulture) + unit;
-    }
-    private void OpenDetail() {
+    private void OpenDetail() { OpenDetail(false); }
+    private void OpenDetail(bool settings) {
       if (closing || updatePhase == "installingUpdate" || UpdateInstaller.IsUpdating(Entry.Pipe)) return;
       if (detail != null) { try { if (!detail.HasExited) { Native.SetForegroundWindow(detail.MainWindowHandle); return; } } catch {} }
       try {
         string exe = Path.Combine(Entry.Root, "ModelTide-Details.exe");
         string prefix = "";
         if (!File.Exists(exe)) { exe = Path.GetFullPath(Path.Combine(Entry.Root, "..", "node_modules", "electron", "dist", "electron.exe")); prefix = "\"" + Path.GetFullPath(Path.Combine(Entry.Root, "..")) + "\" "; }
-        var info = new ProcessStartInfo(exe, prefix + "--x=" + Math.Round(Left) + " --y=" + Math.Round(Top) + " --widget-owner=" + Process.GetCurrentProcess().Id) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Entry.Root };
+        var info = new ProcessStartInfo(exe, prefix + (settings ? "--settings " : "") + "--center-x=" + centerX + " --top-y=" + topY + " --widget-owner=" + Process.GetCurrentProcess().Id) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Entry.Root };
         info.EnvironmentVariables["MODELTIDE_WIDGET_EXE"] = System.Reflection.Assembly.GetExecutingAssembly().Location;
         info.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
         detail = Process.Start(info); detail.EnableRaisingEvents = true;
         detail.Exited += (s, e) => { if (!closing) Dispatcher.BeginInvoke(new Action(() => { detail = null; Follow(); })); };
         Hide();
-      } catch (Exception e) { face.Set("!", Locale.T("detailFailed") + ": " + e.Message); Show(); }
+      } catch (Exception e) { face.Error(Locale.T("detailFailed") + ": " + e.Message); Show(); }
     }
     private void Follow() {
       if (!closing && (updateSignal.WaitOne(0) || codexStopped.WaitOne(0))) { Close(); return; }
-      if (closing || dragging) return;
+      if (closing) return;
       if (detail != null) { try { if (!detail.HasExited) { if (IsVisible) Hide(); return; } } catch {} detail = null; }
-      if (standalone) { if (!IsVisible) Show(); if (!Native.IsWindowVisible(hwnd)) Native.ShowWindow(hwnd, 4); return; }
+      if (standalone) { Dock(); if (!IsVisible) Show(); if (!Native.IsWindowVisible(hwnd)) Native.ShowWindow(hwnd, 4); return; }
       if (target != IntPtr.Zero && !Native.IsWindow(target)) target = IntPtr.Zero;
       if (DateTime.UtcNow >= searchAfter) {
         IntPtr front = Native.GetForegroundWindow();
@@ -315,19 +322,24 @@ namespace ModelTide {
       var foreground = Native.GetForegroundWindow();
       bool usable = target != IntPtr.Zero && Native.IsWindowVisible(target) && !Native.IsIconic(target);
       if (!Native.ShouldShowWidget(onlyInCodex, usable, foreground == target || foreground == hwnd)) { if (IsVisible) Hide(); return; }
-      // With Codex minimized/closed, desktop mode keeps the widget at its last position.
-      if (!usable) { if (!IsVisible) Show(); if (!Native.IsWindowVisible(hwnd)) Native.ShowWindow(hwnd, 4); return; }
-      if (!Native.GetWindowRect(target, out targetRect)) return;
-      double dpi = Native.GetDpiForWindow(target) / 96.0;
-      double dockX = offsetX ?? 2, dockY = offsetY ?? Math.Max(80, (targetRect.bottom - targetRect.top) / dpi - 188);
-      int x = targetRect.left + (int)Math.Round(dockX * dpi), y = targetRect.top + (int)Math.Round(dockY * dpi);
-      int w = (int)Math.Round(48 * dpi), hgt = (int)Math.Round(84 * dpi);
-      var rect = new Native.RECT { left = x, top = y, right = x + w, bottom = y + hgt };
-      var monitor = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
-      Native.GetMonitorInfo(Native.MonitorFromRect(ref rect, 2), ref monitor);
-      x = Math.Max(monitor.rcWork.left, Math.Min(x, monitor.rcWork.right - w)); y = Math.Max(monitor.rcWork.top, Math.Min(y, monitor.rcWork.bottom - hgt));
-      Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, w, hgt, 0x0014);
+      Dock();
       if (!IsVisible) Show(); if (!Native.IsWindowVisible(hwnd)) Native.ShowWindow(hwnd, 4);
+    }
+    private void Dock() {
+      // Work in physical pixels so a monitor to the left of the primary can have a negative origin.
+      bool followTarget = target != IntPtr.Zero && Native.IsWindowVisible(target) && !Native.IsIconic(target);
+      IntPtr anchor = followTarget ? target : hwnd;
+      var monitor = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
+      if (!Native.GetMonitorInfo(Native.MonitorFromWindow(anchor, 2), ref monitor)) return;
+      centerX = (monitor.rcWork.left + monitor.rcWork.right) / 2;
+      topY = monitor.rcWork.top;
+      double dpi = Native.GetDpiForWindow(anchor) / 96.0;
+      int w = (int)Math.Round(Face.PanelWidth * dpi), h = (int)Math.Round(Face.PanelHeight * dpi);
+      int x = centerX - w / 2;
+      Native.RECT r;
+      if (Native.GetWindowRect(hwnd, out r) && r.left == x && r.top == topY && r.right == x + w && r.bottom == topY + h) return;
+      Native.SetWindowPos(hwnd, IntPtr.Zero, x, topY, w, h, 0x0014);
+      if (face.IsOpen) Native.Glass(hwnd, true);
     }
     private static bool IsCodex(IntPtr window) {
       if (window == IntPtr.Zero || !Native.IsWindowVisible(window)) return false;
@@ -341,32 +353,7 @@ namespace ModelTide {
       } finally { Native.CloseHandle(process); }
     }
   }
-  public class Face : FrameworkElement {
-    private string amount = "···";
-    private ImageSource character;
-    public Face() {
-      string path = Path.Combine(Entry.Root, "resources", "logo.png");
-      if (!File.Exists(path)) path = Path.GetFullPath(Path.Combine(Entry.Root, "..", "src", "ui", "assets", "logo.png"));
-      if (File.Exists(path)) { var image = new BitmapImage(); image.BeginInit(); image.UriSource = new Uri(path); image.CacheOption = BitmapCacheOption.OnLoad; image.DecodePixelWidth = 128; image.EndInit(); image.Freeze(); character = image; }
-    }
-    public void Set(string value, string tooltip) { ToolTip = tooltip; if (amount != value) { amount = value; InvalidateVisual(); } }
-    protected override void OnRender(DrawingContext dc) {
-      base.OnRender(dc);
-      dc.PushTransform(new ScaleTransform(.75, .75));
-      dc.DrawRoundedRectangle(Theme.Brush("bg"), null, new Rect(0, 0, 64, 112), 4, 4);
-      for (int i = 0; i < 3; i++) dc.DrawLine(new Pen(Theme.Brush("muted"), 1.3), new Point(19 + i * 9, 9), new Point(25 + i * 9, 9));
-      if (character != null) dc.DrawImage(character, new Rect(7, 12, 50, 50));
-      Text(dc, Locale.T("miniToday"), 10, Theme.Brush("accent"), 63, true);
-      Text(dc, amount, amount.Length > 5 ? 17 : 20, Theme.Brush("ink"), 75, true);
-      Text(dc, "TOKENS", 8.5, Theme.Brush("muted"), 99, true);
-      dc.Pop();
-    }
-    private void Text(DrawingContext dc, string text, double size, Brush brush, double y, bool bold) {
-      var f = new FormattedText(text, CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI, Microsoft YaHei UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-      dc.DrawText(f, new Point((64 - f.Width) / 2, y));
-    }
-  }
-  public static class Native {
+  public static partial class Native {
     public static bool ShouldShowWidget(bool onlyInCodex, bool codexUsable, bool codexOrWidgetActive) { return !onlyInCodex || (codexUsable && codexOrWidgetActive); }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int left, top, right, bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
@@ -382,7 +369,7 @@ namespace ModelTide {
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-    [DllImport("user32.dll")] public static extern IntPtr MonitorFromRect(ref RECT r, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern bool GetMonitorInfo(IntPtr h, ref MONITORINFO info);
     [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder path, ref int size);

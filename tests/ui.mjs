@@ -49,6 +49,8 @@ try {
   await page.getByRole('combobox', { name: '自动刷新间隔', exact: true }).selectOption('60');
   await page.waitForFunction(async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 60);
   await page.getByRole('combobox', { name: '自动刷新间隔', exact: true }).selectOption('custom');
+  // A late tray notification for the previous preset must not unmount the custom editor.
+  await page.evaluate(() => window.modeltide.settings({ refreshIntervalMinutes: 60 }));
   await page.getByRole('spinbutton', { name: '自定义间隔（分钟）', exact: true }).fill('45');
   await page.getByRole('spinbutton', { name: '自定义间隔（分钟）', exact: true }).press('Enter');
   await page.waitForFunction(async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 45);
@@ -56,12 +58,17 @@ try {
   for (const [id, label] of [['dark', '深色'], ['light', '浅色'], ['violet', '龙娘淡紫']]) {
     await page.getByRole('radio', { name: label, exact: true }).click();
     await page.waitForFunction(id => document.documentElement.dataset.theme === id, id);
+    assert.deepEqual(await page.locator('.panel').evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.borderRadius, css.backgroundColor, css.backgroundImage.includes('gradient')];
+    }), ['28px', 'rgba(0, 0, 0, 0)', true], 'rounded translucent sheet on every theme');
     assert.equal(await page.evaluate(async () => (await window.modeltide.state()).settings.theme), id);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: join(root, `settings-${id}.png`) });
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.models li').length === 3);
     await page.screenshot({ path: join(root, `theme-${id}.png`) });
+    assert.ok(await page.locator('.panel-body').evaluate(el => el.scrollWidth <= el.clientWidth), 'overview fits the window');
     if (runtime) {
       const html = (await page.content()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replaceAll('./index.css', './runtime/ui/index.css').replaceAll('./assets/', './runtime/ui/assets/');
       await writeFile(join(runtime, '..', `theme-${id}.html`), html);

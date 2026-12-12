@@ -1,5 +1,20 @@
 # Validation
 
+## v0.1.9 — Glass detail and settings windows
+
+- Local TypeScript and esbuild passed. Electron UI/MCP passed all three themes, date and model filters, bilingual settings, refresh and shutdown. After removing the usage footer from settings, the focused browser regression passed slow queries, retained snapshots and visibility of all four default switches.
+- Windows at 150% scale, isolated sessions and a white test window with black stripes. The first fixture read virtualized coordinates and a child HWND. The next sampled a theme preview. After using physical coordinates, top-level window handles and blank header space, the light overview, light settings and violet overview all preserved white corners with stripe contrast of 2–4 levels through the panel.
+- Koffi 3.3.7 moved to runtime dependencies. The installed build and mixed-DPI transitions were not tested.
+
+## v0.1.9 — Top-edge widget and cached range switching
+
+Based on cae0925. Local Windows development builds, isolated synthetic sessions and settings. No installer or release changes.
+
+- TypeScript, esbuild and native compilation passed. Eight targeted locale and refresh tests passed. The slow-range regression passed cold loading, instant return to a cached range, stale responses, timezone changes, errors, retry and indexing while a chart is visible.
+- Native theme rendering passed for violet, dark and light, including handle transparency and action hit areas. The combined theme run then hit a late preset notification removing the custom interval editor. Protected the selection immediately and reran the affected Electron UI/MCP suite successfully. The combined HTML contact sheet was not regenerated.
+- A standalone WPF smoke test with 120 synthetic tokens passed work-area centering, top-edge hit testing, click-through outside the handle, simulated enter/leave, delayed close, re-entry, and retraction. A separate Electron smoke test passed settings launch and synchronous switching between preloaded today, 7-day and 30-day totals and matching charts.
+- Follow-up on the visible gray frame at 150% scale: sampled a live 696 × 246 light widget over a synthetic white window with black stripes. All four corner samples changed from 208 to 255 (white) after clipping the acrylic layer. Stripe contrast behind the glass stayed at 4 levels. The running development widget intercepted the first edge check, so the test window was moved clear of it for hit testing. Enter, leave, re-entry and click-through passed. Physical mouse use over Codex, monitor transitions with mixed scaling, and installed builds remain unverified.
+
 ## v0.1.8 — unified configurable refresh
 
 Input: main based on 57821e7f58d61ddf3ea093bd30362be000fb687d; package version 0.1.8. Existing dependencies and isolated test directories reused; personal logs, settings and installation were not modified.

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { request } from './protocol';
+import { applyGlass } from './glass';
 import type { Query } from './types';
 app.commandLine.appendSwitch('disable-gpu');
 app.commandLine.appendSwitch('disable-features', 'MediaRouter');
@@ -36,13 +37,19 @@ if (locked) app.whenReady().then(async () => {
     for (let i = 0; i < 60; i++) { await wait(100); try { await request('health'); break; } catch { if (i === 59) throw new Error('统计服务无法启动，需要 Node.js 24 或更新版本'); } }
   }
   const args = process.argv;
-  const x = Number(args.find(a => a.startsWith('--x='))?.slice(4) ?? 150), y = Number(args.find(a => a.startsWith('--y='))?.slice(4) ?? 140);
+  const center = screen.screenToDipPoint({
+    x: Number(args.find(a => a.startsWith('--center-x='))?.split('=')[1] ?? 360),
+    y: Number(args.find(a => a.startsWith('--top-y='))?.split('=')[1] ?? 132)
+  });
+  const x = Math.round(center.x - 210), y = Math.round(center.y + 8);
   win = new BrowserWindow({ ...clamp({ x, y, width: 420, height: 560 }), icon: join(__dirname, 'ui/assets/logo.png'), minWidth: 420, minHeight: 560, frame: false, transparent: true, resizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, show: false, alwaysOnTop: true, hasShadow: false,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: true, spellcheck: false } });
   win.setMenu(null); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   ipcMain.handle('query', (_e, q: Query) => request('query', q)); ipcMain.handle('state', () => request('state')); ipcMain.handle('action', (_e, name: string) => action(name));
   ipcMain.handle('settings', async (_e, value) => { const s = await request('settings', value); await notify(); return s; });
-  await win.loadFile(join(__dirname, 'ui/index.html')); win.show();
+  await win.loadFile(join(__dirname, 'ui/index.html'), { hash: args.includes('--settings') ? 'settings' : '' });
+  if (process.platform === 'win32') applyGlass(win);
+  win.show();
   timer = setInterval(() => void notify(), 2000);
   app.on('second-instance', () => { win.show(); win.focus(); });
 }).catch(e => { console.error(e); app.quit(); });

@@ -1,6 +1,6 @@
 {
   "name": "modeltide",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "license": "MIT",
   "author": "WXH666-bit",
@@ -24,8 +24,10 @@
     "test:visibility": "node tests/visibility.mjs",
     "test:themes": "node tests/themes.mjs"
   },
+  "dependencies": {
+    "koffi": "3.3.7"
+  },
   "devDependencies": {
-    "koffi": "3.3.7",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "@modelcontextprotocol/sdk": "^1.25.0",
@@ -64,6 +66,9 @@
       }
     ],
     "asar": true,
+    "asarUnpack": [
+      "node_modules/@koromix/koffi-win32-x64/**/*.node"
+    ],
     "win": {
       "target": "dir",
       "icon": "src/ui/assets/modeltide.ico",

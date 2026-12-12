@@ -27,13 +27,15 @@ try {
         state.maxPending[key] = Math.max(state.maxPending[key] || 0, state.pending[key]);
         state.calls.push(structuredClone(q));
         const fail = state.failures;
+        const indexing = state.indexing;
         return new Promise((resolve, reject) => setTimeout(() => {
           state.pending[key]--;
+          if (indexing) { resolve({ query: q, coverage: { state: 'indexing' }, summary: null }); return; }
           if (fail) { reject(Error('Synthetic query failed')); return; }
           const days = q.range === '7d' ? 7 : q.range === '30d' ? 30 : 1;
           const total = (days === 7 ? 360 : days === 30 ? 840 : 120) + (q.timezone === 'Asia/Shanghai' ? 10 : 0);
           const summary = { input: total, output: 0, cached: 0, reasoning: 0, total, sessions: days === 1 ? 1 : days === 7 ? 2 : 3 };
-          resolve({ query: { ...q, timezone: q.timezone || host.settings.timezone, start: '2026-11-01', end: '2026-11-30' }, summary,
+          resolve({ query: { ...q, timezone: q.timezone || host.settings.timezone, start: q.start ?? q.end, end: q.end }, summary,
             models: [{ model: 'synthetic', ...summary, share: 1 }], availableModels: ['synthetic'],
             buckets: Array.from({ length: days === 1 ? 24 : days }, (_, i) => ({ key: String(i), label: String(i), total: i === 0 ? total : null })),
             coverage: { first: '2026-11-01T00:00:00Z', last: '2026-11-30T00:00:00Z', state: 'available', issues: 0, files: 3, processedFiles: 3, message: '' }, updatedAt: new Date().toISOString() });
@@ -51,7 +53,7 @@ try {
     assert.equal(await page.locator('.trend h2').textContent(), '今日潮汐');
     console.log('REPRODUCED: selected 7 days but today totals/hourly chart remain while overlapping refreshes discard completed queries.');
   } else {
-    assert.equal(await page.locator('.total-line strong').textContent(), '—', 'new range must not display today totals');
+    assert.equal(await page.locator('.total-line strong').textContent(), '', 'cold range must not display today totals or an empty result');
     assert.equal(await page.locator('.trend').count(), 0, 'old chart must not be relabeled with the new range');
     await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '360', undefined, { timeout: 3000 });
     assert.equal(await page.locator('.trend h2').textContent(), '每日潮汐');
@@ -64,7 +66,7 @@ try {
     await page.waitForTimeout(600);
     assert.equal(await page.evaluate(() => window.rangeTest.calls.length), count + 1, 'new statistics version refreshes once');
     await page.getByRole('button', { name: '近 30 天', exact: true }).click();
-    assert.equal(await page.locator('.total-line strong').textContent(), '—');
+    assert.equal(await page.locator('.total-line .skeleton').count(), 1);
     await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '840', undefined, { timeout: 3000 });
     assert.equal(await page.locator('.trend .chart-hit').count(), 30);
     await page.screenshot({ path: join(root, 'month.png') });
@@ -72,7 +74,10 @@ try {
     assert.equal(max, 1, 'notifications must not overlap queries for the same selection');
     // A slow response from a previous selection must not overwrite a faster newer selection.
     await page.getByRole('button', { name: '近 7 天', exact: true }).click();
+    assert.equal(await page.locator('.total-line strong').textContent(), '360', 'warm week visible synchronously');
+    assert.equal(await page.locator('.trend .chart-hit').count(), 7);
     await page.getByRole('button', { name: '今天', exact: true }).click();
+    assert.equal(await page.locator('.total-line strong').textContent(), '120', 'warm today visible synchronously');
     await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '120');
     await page.waitForTimeout(800);
     assert.equal(await page.locator('.total-line strong').textContent(), '120');
@@ -88,6 +93,21 @@ try {
     await page.evaluate(() => { window.rangeTest.failures = false; });
     await page.getByRole('button', { name: '重试', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '370', undefined, { timeout: 3000 });
+    // Failed and indexing responses must not replace a good result or its chart.
+    for (const mode of ['failures', 'indexing']) {
+      await page.evaluate(mode => { window.rangeTest[mode] = true; return window.modeltide.action('refresh'); }, mode);
+      await page.waitForFunction(() => !Object.values(window.rangeTest.pending).some(Boolean));
+      if (mode === 'failures') await page.getByRole('alert').waitFor();
+      assert.equal(await page.locator('.total-line strong').textContent(), '370');
+      assert.equal(await page.locator('.trend .chart-hit').count(), 7);
+      await page.evaluate(mode => { window.rangeTest[mode] = false; }, mode);
+    }
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    assert.equal(await page.locator('footer').count(), 0);
+    const switchesVisible = await page.locator('.settings .checkbox').evaluateAll(rows => rows.length === 4 &&
+      rows.every(row => row.getBoundingClientRect().bottom <= document.querySelector('.panel-body').getBoundingClientRect().bottom));
+    assert.ok(switchesVisible, 'all four settings switches fit at the default interval');
+    await page.screenshot({ path: join(root, 'settings.png'), omitBackground: true });
     assert.deepEqual(errors, []);
     await writeFile(join(root, 'report.json'), JSON.stringify({ passed: true, slowQueriesSurviveRefresh: true, staleResultsHidden: true, rapidSwitches: true, timezoneSwitch: true, retry: true, maxConcurrentPerSelection: max }, null, 2));
     console.log('PASS: slow 7/30-day queries, refresh coalescing, loading state, stale responses, timezone change and retry.');

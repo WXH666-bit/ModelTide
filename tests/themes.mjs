@@ -19,7 +19,7 @@ const refs = ['System.dll', 'System.Core.dll', 'System.Net.Http.dll', 'System.We
 const native = join(root, 'ThemeTests.exe');
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 await writeFile(join(root, 'Version.cs'), `[assembly: System.Reflection.AssemblyInformationalVersion(${JSON.stringify(version)})]`);
-execFileSync(`${framework}/csc.exe`, ['/nologo', '/codepage:65001', '/target:exe', '/main:ThemeTests', `/out:${native}`, join(root, 'Version.cs'), `/resource:${resolve('src/localization.json')},ModelTide.locales.json`, `/resource:${resolve('src/themes.json')},ModelTide.themes.json`, ...refs.map(p => `/reference:${framework}/${p}`), ...['tests/ThemeTests.cs', 'native/Widget.cs', 'native/Theme.cs', 'native/Locale.cs', 'native/UpdateClient.cs', 'native/UpdateInstaller.cs'].map(p => resolve(p))], { stdio: 'inherit', windowsHide: true });
+execFileSync(`${framework}/csc.exe`, ['/nologo', '/codepage:65001', '/target:exe', '/main:ThemeTests', `/out:${native}`, join(root, 'Version.cs'), `/resource:${resolve('src/localization.json')},ModelTide.locales.json`, `/resource:${resolve('src/themes.json')},ModelTide.themes.json`, ...refs.map(p => `/reference:${framework}/${p}`), ...['tests/ThemeTests.cs', 'native/Widget.cs', 'native/Face.cs', 'native/Theme.cs', 'native/Locale.cs', 'native/UpdateClient.cs', 'native/UpdateInstaller.cs'].map(p => resolve(p))], { stdio: 'inherit', windowsHide: true });
 await copyFile('native/ModelTide.exe.config', native + '.config');
 const output = execFileSync(native, [root], { encoding: 'utf8', windowsHide: true });
 await writeFile(join(root, 'native-report.txt'), output); console.log(output.trim());

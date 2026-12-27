@@ -1,6 +1,6 @@
 # ModelTide
 
-[简体中文](#简体中文) · [English](#english)
+[简体中文](#简体中文) · [English](#english) · [MIT License](LICENSE)
 
 <a id="简体中文"></a>
 
@@ -130,7 +130,9 @@ Windows x64 本地应用，未做代码签名。首次扫描耗时取决于日�
 
 ## 许可证
 
-项目代码采用 [MIT License](LICENSE)。发行包和插件包均附带许可证；第三方组件遵循各自的许可证。
+ModelTide 的项目代码采用 [MIT 许可证](LICENSE)。你可以免费使用、修改、分发和商用，包括将代码用于闭源项目。请在代码副本或包含其重要部分的作品中保留原版权声明和许可声明。
+
+应用和插件均附带许可证全文。第三方组件遵循各自的许可证。
 
 ---
 
@@ -266,4 +268,6 @@ The Windows x64 application is unsigned. Initial indexing time depends on log si
 
 Mixed-DPI monitor transitions, sign-in startup after a reboot and transitions in the real Codex window still require manual acceptance testing.
 
-Project code is licensed under the [MIT License](LICENSE), included in application and plugin distributions. Third-party components retain their respective licenses.
+ModelTide's code is available under the [MIT License](LICENSE). You may use, modify, and distribute it for free, including in commercial and closed-source projects. Keep the original copyright and permission notices in copies or substantial portions of the code.
+
+The app and plugin both include the full license. Third-party components retain their respective licenses.

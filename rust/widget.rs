@@ -597,12 +597,22 @@ impl Widget<'_> {
         Ok(())
     }
 }
+pub(super) fn window_style(cfg: &Value) -> u32 {
+    let mut style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    // A watcher-launched window can stay behind Codex even if SetWindowPos succeeds.
+    if cfg["alwaysOnTop"] == true {
+        style |= WS_EX_TOPMOST;
+    }
+    style
+}
+
 pub fn run(svc: &Service, updating: &Signal) -> Result<()> {
     unsafe {
+        let cfg = svc.config();
         let hwnd = create(
             "ModelTideWidget",
             "ModelTide",
-            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            window_style(&cfg),
             Some(proc),
         )?;
         let mut tray = NOTIFYICONDATAW {
@@ -634,7 +644,7 @@ pub fn run(svc: &Service, updating: &Signal) -> Result<()> {
             top: primary.top,
             dpi: 0.,
             search: now,
-            cfg: svc.config(),
+            cfg,
             detail: None,
             detail_hidden: false,
             updater: Updater::default(),

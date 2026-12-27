@@ -1,5 +1,11 @@
 # Validation
 
+## Widget stacking on startup (local changes on d30887d)
+
+- Windows 11 25H2 at 150% scaling. In a background Win32 probe, `SetWindowPos(HWND_TOPMOST)` returned success twice while the window remained behind the foreground app without `WS_EX_TOPMOST`. Creating a window with the style in the same probe placed it above the foreground app.
+- The isolated release watcher launched the updated widget with a synthetic Codex process. The widget was topmost and received the screen-edge hit on first observation and again after hiding and reshowing it. Disabling always-on-top removed the style. Foreground focus stayed unchanged.
+- Formatting, all three widget tests and the release build passed. The new test checks both preferences before first show. Standalone mode bypasses foreground filtering, so this did not restart the real Codex app or exercise the actual tray flyout.
+
 ## Reopening details from the widget (local changes on 2e3a72f)
 
 - Windows x64 release build, isolated WebView2 profile and synthetic usage on E:. A DOM observer measured 311–317 ms from the loading shell to the mounted panel across three launches before bundling the panel eagerly. Two launches with the change took 19 and 27 ms for that step. The full first launch still took 2.60 and 3.25 seconds to populate the usage total, including WebView2 startup.

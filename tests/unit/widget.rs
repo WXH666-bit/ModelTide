@@ -2,6 +2,22 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn widget_starts_in_the_configured_layer_before_first_show() {
+    for top in [true, false] {
+        let style = crate::widget::window_style(&json!({"alwaysOnTop": top}));
+        let class = format!("ModelTideTestWidget{top}");
+        unsafe {
+            let hwnd = modeltide::window::create(&class, "ModelTide", style, Some(DefWindowProcW))
+                .unwrap();
+            let actual = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            DestroyWindow(hwnd);
+            assert_eq!(actual & WS_EX_TOPMOST != 0, top);
+            assert_ne!(actual & WS_EX_NOACTIVATE, 0);
+        }
+    }
+}
+
+#[test]
 fn visibility() {
     for only in [true, false] {
         for usable in [true, false] {

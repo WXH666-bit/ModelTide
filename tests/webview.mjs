@@ -14,8 +14,9 @@ export async function openDetails(appRoot, env, owner) {
   socket.close();
   await once(socket, 'close');
   const args = owner ? ['--widget-owner='+owner] : [];
+  args.push('--test-cdp-port='+port);
   const child = spawn(join(appRoot, 'ModelTide-Details.exe'), args, {
-    env: {...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+port},
+    env,
     stdio: ['ignore','inherit','inherit'], windowsHide:true
   });
   const exit = once(child, 'exit');

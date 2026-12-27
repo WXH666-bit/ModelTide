@@ -1,5 +1,10 @@
 # Validation
 
+## v0.2.0 — Windows release build
+
+- The first Windows run on `7e405a8` passed type checking, the Rust and TypeScript suites and packaging. The UI test could not connect to the isolated WebView2 session (`ECONNREFUSED`). Elevated hosts ignore WebView2 environment overrides.
+- The details host now supplies the profile through the WebView2 API. Only isolated test sessions accept a numeric debugging port. A local release build passed `npm run test:ui` with this change, including the MCP tools and shutdown on collapse. The release metadata tests passed and the four packaged programs and plugin report 0.2.0.
+
 ## Rust desktop migration (local build from 8c9cb11, version still 0.1.9)
 
 - Windows x64 with MSVC, Rust 1.101.0, Node 24.24.0 for tooling, system WebView2. No release tag or change to the personal installation. Test directories and logs were isolated under `tests/tmp/`. Cargo uses its normal NTFS registry cache because unpacking timestamped crate files on this exFAT volume failed with Windows error 87.

@@ -4,7 +4,7 @@ use modeltide::{arg, data_dir, ipc, platform::*, sibling, window::*};
 use serde_json::{json, Value};
 use std::{env, ptr::null_mut, sync::mpsc, thread};
 use webview2_com::{
-    take_pwstr, CreateCoreWebView2ControllerCompletedHandler,
+    take_pwstr, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::*,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler, WebMessageReceivedEventHandler,
 };
@@ -44,10 +44,26 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
     0
 }
 unsafe fn controller(hwnd: HWND) -> Result<ICoreWebView2Controller> {
+    // Elevated Windows runners ignore WEBVIEW2_* environment overrides.
+    let profile = wide(data_dir().join("WebView2"));
+    let options = CoreWebView2EnvironmentOptions::default();
+    if isolated() {
+        if let Some(port) = arg("--test-cdp-port=") {
+            let port = port.parse::<std::num::NonZeroU16>()?;
+            options.set_additional_browser_arguments(format!("--remote-debugging-port={port}"));
+        }
+    }
+    let options: ICoreWebView2EnvironmentOptions = options.into();
     let (tx, rx) = mpsc::channel();
     CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
-        Box::new(|handler| {
-            CreateCoreWebView2Environment(&handler).map_err(webview2_com::Error::WindowsError)
+        Box::new(move |handler| {
+            CreateCoreWebView2EnvironmentWithOptions(
+                PCWSTR::null(),
+                PCWSTR(profile.as_ptr()),
+                &options,
+                &handler,
+            )
+            .map_err(webview2_com::Error::WindowsError)
         }),
         Box::new(move |code, env| {
             code?;
@@ -103,7 +119,6 @@ unsafe fn run() -> Result<()> {
         .and_then(|v| v.parse().ok())
         .map(process)
         .transpose()?;
-    env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir().join("WebView2"));
     CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
     let hwnd = create(
         "ModelTideDetails",

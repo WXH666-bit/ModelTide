@@ -4,6 +4,7 @@
 
 - The first Windows run on `7e405a8` passed type checking, the Rust and TypeScript suites and packaging. The UI test could not connect to the isolated WebView2 session (`ECONNREFUSED`). Elevated hosts ignore WebView2 environment overrides.
 - The details host now supplies the profile through the WebView2 API. Only isolated test sessions accept a numeric debugging port. A local release build passed `npm run test:ui` with this change, including the MCP tools and shutdown on collapse. The release metadata tests passed and the four packaged programs and plugin report 0.2.0.
+- On `cbc58ce`, the runner connected to WebView2 and found the local target via CDP. The immediate Playwright lookup still reported `Missing local WebView2 page`. The harness now waits for the matching page after attachment. The local packaged smoke test passed with both normal attachment and a simulated delay that exposed no context, then a blank page, then the actual WebView2 page.
 
 ## Rust desktop migration (local build from 8c9cb11, version still 0.1.9)
 

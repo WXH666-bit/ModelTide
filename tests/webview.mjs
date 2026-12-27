@@ -30,9 +30,16 @@ export async function openDetails(appRoot, env, owner) {
       await sleep(150);
     }
     browser = await chromium.connectOverCDP(endpoint, {timeout:10000});
-    const context=browser.contexts()[0];
-    const page=context.pages().find(p=>p.url().startsWith('https://modeltide.local/'));
-    if(!page)throw Error('Missing local WebView2 page');
+    // /json/list can report the target before Playwright attaches to its frame.
+    const pages = () => browser.contexts().flatMap(context => context.pages());
+    const deadline = Date.now() + 10000;
+    let page;
+    while (!(page = pages().find(p => p.url().startsWith('https://modeltide.local/')))) {
+      if (child.exitCode !== null) throw Error('Details exited during attachment: '+child.exitCode);
+      if (Date.now() >= deadline) throw Error('Missing local WebView2 page. Attached URLs: '+JSON.stringify(pages().map(p => p.url())));
+      await sleep(100);
+    }
+    const context = page.context();
     page.setDefaultTimeout(9000);
     return {
       page, context, pid:child.pid,

@@ -2,7 +2,13 @@
 use anyhow::Result;
 use modeltide::{arg, data_dir, ipc, platform::*, sibling, window::*};
 use serde_json::{json, Value};
-use std::{env, ptr::null_mut, sync::mpsc, thread};
+use std::{
+    env,
+    ptr::null_mut,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
 use webview2_com::{
     take_pwstr, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::*,
@@ -22,6 +28,9 @@ use windows_sys::Win32::{
 };
 
 const REPLY: u32 = WM_APP + 1;
+const COLLAPSE: u32 = WM_APP + 2;
+const PRESENT: u32 = WM_APP + 3;
+const KEEP_ALIVE: Duration = Duration::from_secs(30);
 const URL: &str = "https://modeltide.local/index.html";
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
@@ -111,25 +120,7 @@ unsafe fn resize(
     }
     Ok(())
 }
-unsafe fn run() -> Result<()> {
-    let Some(_lock) = single("-details")? else {
-        return Ok(());
-    };
-    let owner = arg("--widget-owner=")
-        .and_then(|v| v.parse().ok())
-        .map(process)
-        .transpose()?;
-    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-    let hwnd = create(
-        "ModelTideDetails",
-        "ModelTide",
-        WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-        Some(proc),
-    )?;
-    let x = arg("--center-x=")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(360);
-    let y = arg("--top-y=").and_then(|v| v.parse().ok()).unwrap_or(132);
+unsafe fn position(hwnd: HWND, x: i32, y: i32) {
     let work = area(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST));
     SetWindowPos(hwnd, null_mut(), x, y, 1, 1, SWP_NOZORDER | SWP_NOACTIVATE);
     let dpi = scale(hwnd);
@@ -143,6 +134,30 @@ unsafe fn run() -> Result<()> {
         height,
         SWP_NOZORDER | SWP_NOACTIVATE,
     );
+}
+unsafe fn run() -> Result<()> {
+    let Some(_lock) = single("-details")? else {
+        return Ok(());
+    };
+    let owner = arg("--widget-owner=")
+        .and_then(|v| v.parse().ok())
+        .map(process)
+        .transpose()?;
+    let widget = arg("--widget-hwnd=")
+        .and_then(|v| v.parse::<usize>().ok())
+        .map(|v| v as HWND);
+    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+    let hwnd = create(
+        "ModelTideDetails",
+        "ModelTide",
+        WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+        Some(proc),
+    )?;
+    let x = arg("--center-x=")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(360);
+    let y = arg("--top-y=").and_then(|v| v.parse().ok()).unwrap_or(132);
+    position(hwnd, x, y);
     let ctrl = controller(hwnd)?;
     ctrl.cast::<ICoreWebView2Controller2>()?
         .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
@@ -235,10 +250,14 @@ unsafe fn run() -> Result<()> {
                 let mut p = PWSTR::null();
                 a.WebMessageAsJson(&mut p)?;
                 if let Ok(req) = serde_json::from_str::<Value>(&take_pwstr(p)) {
+                    if req["method"] == "present" {
+                        PostMessageW(target as HWND, PRESENT, 0, 0);
+                        return Ok(());
+                    }
                     if req["method"] == "action" {
                         match req["params"].as_str() {
                             Some("collapse" | "toggle") => {
-                                PostMessageW(target as HWND, WM_CLOSE, 0, 0);
+                                PostMessageW(target as HWND, COLLAPSE, 0, 0);
                             }
                             Some("drag-start") => {
                                 ReleaseCapture();
@@ -272,8 +291,39 @@ unsafe fn run() -> Result<()> {
     SetTimer(hwnd, 1, 300, None);
     let mut msg = MSG::default();
     let mut top = true;
+    let mut hidden_since: Option<Instant> = None;
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-        if msg.hwnd == hwnd && msg.message == REPLY {
+        if msg.hwnd == hwnd && msg.message == COLLAPSE {
+            let Some(widget) = widget else { break };
+            if hidden_since.is_none() {
+                ShowWindow(hwnd, SW_HIDE);
+                ctrl.SetIsVisible(false)?;
+                hidden_since = Some(Instant::now());
+                if PostMessageW(widget, PANEL_HIDDEN, std::process::id() as usize, 0) == 0 {
+                    break;
+                }
+            }
+        } else if msg.hwnd == hwnd && msg.message == OPEN_PANEL && hidden_since.is_some() {
+            let Some(widget) = widget else { break };
+            let mut rect = RECT::default();
+            if GetWindowRect(widget, &mut rect) == 0 {
+                break;
+            }
+            position(hwnd, (rect.left + rect.right) / 2, rect.top);
+            resize(hwnd, &ctrl, &mut bounds)?;
+            ctrl.SetIsVisible(true)?;
+            let page = match msg.wParam {
+                SHOW_SETTINGS => "settings",
+                SHOW_INTERVAL => "interval",
+                _ => "usage",
+            };
+            web.PostWebMessageAsJson(PCWSTR(wide(json!({"open":page}).to_string()).as_ptr()))?;
+            hidden_since = None;
+        } else if msg.hwnd == hwnd && msg.message == PRESENT && hidden_since.is_none() {
+            // Show only after React has switched to the requested page.
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+        } else if msg.hwnd == hwnd && msg.message == REPLY {
             for reply in receive.try_iter() {
                 if let Some(next) = reply["result"]["settings"]["alwaysOnTop"].as_bool() {
                     if top != next {
@@ -292,10 +342,14 @@ unsafe fn run() -> Result<()> {
                 web.PostWebMessageAsJson(PCWSTR(wide(reply.to_string()).as_ptr()))?;
             }
         } else if msg.hwnd == hwnd && msg.message == WM_TIMER {
-            if owner.as_ref().is_some_and(|h| exited(h, 0)) {
+            if owner.as_ref().is_some_and(|h| exited(h, 0))
+                || hidden_since.is_some_and(|since| since.elapsed() >= KEEP_ALIVE)
+            {
                 break;
             }
-            resize(hwnd, &ctrl, &mut bounds)?;
+            if hidden_since.is_none() {
+                resize(hwnd, &ctrl, &mut bounds)?;
+            }
         } else {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

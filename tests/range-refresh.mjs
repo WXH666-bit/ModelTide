@@ -108,8 +108,29 @@ try {
       rows.every(row => row.getBoundingClientRect().bottom <= document.querySelector('.panel-body').getBoundingClientRect().bottom));
     assert.ok(switchesVisible, 'all four settings switches fit at the default interval');
     await page.screenshot({ path: join(root, 'settings.png'), omitBackground: true });
+    // Reuse one document. Record the page already mounted when the native window may be shown.
+    await page.evaluate(() => {
+      window.rangeTest.presented = [];
+      window.chrome.webview = { postMessage({ method }) {
+        if (method === 'present') window.rangeTest.presented.push(
+          document.querySelector('.settings input[type="number"]') ? 'interval' :
+          document.querySelector('.settings') ? 'settings' : 'usage'
+        );
+      } };
+    });
+    const entries = ['interval', 'settings', 'usage', 'usage'];
+    for (const [i, entry] of entries.entries()) {
+      await page.evaluate(entry => {
+        history.replaceState(null, '', entry === 'usage' ? location.pathname : '#' + entry);
+        window.dispatchEvent(new Event('modeltide-open'));
+      }, entry);
+      await page.waitForFunction(n => window.rangeTest.presented.length >= n, i + 1);
+    }
+    assert.deepEqual(await page.evaluate(() => window.rangeTest.presented), entries);
+    await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '130');
+    assert.equal(await page.locator('.trend .chart-hit').count(), 24, 'reopening usage resets the previous range');
     assert.deepEqual(errors, []);
     await writeFile(join(root, 'report.json'), JSON.stringify({ passed: true, slowQueriesSurviveRefresh: true, staleResultsHidden: true, rapidSwitches: true, timezoneSwitch: true, retry: true, maxConcurrentPerSelection: max }, null, 2));
-    console.log('PASS: slow 7/30-day queries, refresh coalescing, loading state, stale responses, timezone change and retry.');
+    console.log('PASS: slow 7/30-day queries, refresh coalescing, loading state, stale responses, timezone change, retry and panel reopening.');
   }
 } finally { await browser.close(); }

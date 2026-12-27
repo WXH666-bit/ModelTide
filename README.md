@@ -18,7 +18,7 @@ Logo 原图为 `src/ui/assets/logo-source.png`，轻量显示版本为 `logo.png
 
 源码工作目录、浏览器下载目录和程序安装目录彼此独立。若要将已安装的程序搬到其他磁盘，先退出并卸载旧程序，再在安装向导中选择新路径；用量数据和设置仍保存在 `%APPDATA%/ModelTide`。
 
-也可使用完整的 `release/win-unpacked` 文件夹并运行其中的 `ModelTide.exe`；不能只复制这个启动文件。这是原生常驻挂件，WebView2 详情只在点击后启动，Esc 收起时退出详情进程。首次整理流式读取本机日志，随后默认每 30 分钟读取新增内容并统一更新今天、近 7 天和近 30 天的缓存。托盘及详情设置可选择 5、15、30、60、120 分钟，或自定义 1–1440 分钟；修改自动保存。点击刷新可立即更新，切换范围直接读取缓存。跨自然日或更换统计时区会刷新。拖动详情面板标题可以移动详情窗口。手动覆盖安装或卸载前请关闭挂件，并临时关闭“跟随 Codex 启动”以释放侦测器文件。
+也可使用完整的 `release/win-unpacked` 文件夹并运行其中的 `ModelTide.exe`。请保留整个文件夹。挂件常驻，点击详情或设置时才会启动 WebView2。按 Esc 或点击收起按钮后，详情窗口会隐藏并暂停轮询。30 秒内重新打开可直接复用窗口，超过 30 秒未打开，详情进程自动退出。首次整理流式读取本机日志，随后默认每 30 分钟读取新增内容并统一更新今天、近 7 天和近 30 天的缓存。托盘及详情设置可选择 5、15、30、60、120 分钟，或自定义 1–1440 分钟；修改自动保存。点击刷新可立即更新，切换范围直接读取缓存。跨自然日或更换统计时区会刷新。拖动详情面板标题可以移动详情窗口。手动覆盖安装或卸载前请关闭挂件，并临时关闭“跟随 Codex 启动”以释放侦测器文件。
 
 挂件固定在 Codex 所在显示器工作区的顶部中央，收起时只显示一条细线。将鼠标移到细线或它正上方的屏幕边缘，即可展开半透明预览，查看今日总量、每小时用量趋势和输入输出。移开 220 毫秒后自动收起。点击刷新图标立即更新，点击齿轮直接进入设置，点击其余区域打开详情。右击挂件或托盘图标可打开菜单。旧版挂件的拖动位置不再参与定位。
 
@@ -152,7 +152,7 @@ The source workspace, browser download folder and installed application director
 
 You can also run `ModelTide.exe` from the complete `release/win-unpacked` directory. Keep that directory together: the launcher EXE alone is not a portable application. Before manually reinstalling or uninstalling, quit the widget and temporarily disable **Start with Codex** to release the watcher executable.
 
-The native widget sits at the top center of the work area on the display containing Codex. Hover over the thin line to see today's usage, hourly trend, input and output. It retracts 220 ms after you leave. Click the refresh icon to update, the gear for settings, or the rest of the preview for details. Drag the detail window by its title and press Escape to close it. Positions saved by older widgets no longer affect the top bar.
+The native widget sits at the top center of the work area on the display containing Codex. Hover over the thin line to see today's usage, hourly trend, input and output. It retracts 220 ms after you leave. Click the refresh icon to update, the gear for settings, or the rest of the preview for details. Drag the details window by its title. Press Escape or click the collapse button to hide it and pause polling. Reopening within 30 seconds reuses the same WebView2 window. After 30 seconds of inactivity while hidden, the details process exits. Positions saved by older widgets no longer affect the top bar.
 
 The detail window keeps the previous result for each cached range, date, time zone and model during refreshes and retries. A new selection shows a loading animation until its first result arrives. An empty result displays a dash.
 

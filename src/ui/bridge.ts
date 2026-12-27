@@ -9,9 +9,18 @@ declare global { interface Window { chrome: { webview: WebView } } }
 
 function connect(webview: WebView): Bridge {
   let next = 0;
+  let collapsed = false;
   const pending = new Map<number, {resolve(value: any): void; reject(error: Error): void}>();
   const listeners = new Set<(state: HostState) => void>();
   webview.addEventListener('message', ({data}) => {
+    if (data.open) {
+      collapsed = false;
+      // Use the same entry points as a new details process, without reloading WebView2.
+      const hash = data.open === 'usage' ? '' : '#' + data.open;
+      history.replaceState(null, '', location.pathname + hash);
+      void notify().catch(() => {}).finally(() => window.dispatchEvent(new Event('modeltide-open')));
+      return;
+    }
     const request = pending.get(data.id);
     if (!request) return;
     pending.delete(data.id);
@@ -31,7 +40,9 @@ function connect(webview: WebView): Bridge {
     const state = await call<HostState>('state');
     if (id === sequence) for (const listener of listeners) listener(state);
   }
-  setInterval(() => void notify().catch(() => {}), 2000);
+  setInterval(() => {
+    if (!collapsed) void notify().catch(() => {});
+  }, 2000);
   return {
     query: q => call('query', q),
     state: () => call('state'),
@@ -42,6 +53,7 @@ function connect(webview: WebView): Bridge {
       return result;
     },
     action: async action => {
+      if (action === 'collapse' || action === 'toggle') collapsed = true;
       await call('action', action);
       if (action === 'refresh') await notify();
     }

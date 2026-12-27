@@ -1,5 +1,12 @@
 # Validation
 
+## Reopening details from the widget (local changes on 2e3a72f)
+
+- Windows x64 release build, isolated WebView2 profile and synthetic usage on E:. A DOM observer measured 311–317 ms from the loading shell to the mounted panel across three launches before bundling the panel eagerly. Two launches with the change took 19 and 27 ms for that step. The full first launch still took 2.60 and 3.25 seconds to populate the usage total, including WebView2 startup.
+- With the actual widget and a Win32 test driver, the settings, usage, usage and settings windows became visible within 19, 21, 16 and 15 ms of dispatching the respective open events. The same WebView2 document showed the expected content in 13, 16, 12 and 11 ms. These are local window visibility and DOM timings. Physical input and display latency were outside the measurement.
+- Esc and the collapse button restored the topmost widget. WebView2 still reported a visible document after hiding, so polling now pauses on collapse. No state reads occurred during a 2.45 s hidden interval, and the next open picked up a theme change from the host. The details process exited after 30.34 s with the widget still visible.
+- Formatting, type checking, the release build, both Rust widget tests, `test:range-refresh` and `test:ui` passed. The browser regression covers reopening the interval editor, settings and today's usage, including repeated opens of the same view. A standalone details process still exits on Escape. Mixed-DPI monitor changes were not exercised.
+
 ## Daily query boundaries (local changes on 45c7d27)
 
 - Windows x64, Rust 1.101.0, release mode. The library, usage tests and the TypeScript test for the v0.1.9 SQLite index passed. The 7-day and 30-day queries used 8 and 31 UTC boundaries respectively. Tests cover exclusive end times, ties, empty days, model filtering, fractional offsets, 23/25-hour days, skipped and repeated midnights and a skipped date. A historical clock rollback in Goose Bay crossed back into the preceding date. That case retains per-event conversion, as does the hourly view.

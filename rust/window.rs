@@ -8,6 +8,12 @@ use windows_sys::Win32::{
     UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
 };
 
+pub const PANEL_HIDDEN: u32 = WM_APP + 20;
+pub const OPEN_PANEL: u32 = WM_APP + 21;
+pub const SHOW_USAGE: usize = 0;
+pub const SHOW_SETTINGS: usize = 1;
+pub const SHOW_INTERVAL: usize = 2;
+
 pub fn icon() -> HICON {
     unsafe { LoadIconW(GetModuleHandleW(null()), 1usize as _) }
 }

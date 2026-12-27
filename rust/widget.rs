@@ -50,6 +50,21 @@ unsafe fn is_codex(hwnd: HWND) -> bool {
     GetWindowThreadProcessId(hwnd, &mut pid);
     codex(pid)
 }
+unsafe fn detail_window(child: &Child) -> Option<HWND> {
+    let class = wide("ModelTideDetails");
+    let mut hwnd = null_mut();
+    loop {
+        hwnd = FindWindowExW(null_mut(), hwnd, class.as_ptr(), null());
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == child.id() {
+            return Some(hwnd);
+        }
+    }
+}
 unsafe extern "system" fn find_codex(hwnd: HWND, param: isize) -> i32 {
     if is_codex(hwnd) {
         *(param as *mut HWND) = hwnd;
@@ -79,6 +94,7 @@ struct Widget<'a> {
     cfg: Value,
     tray: NOTIFYICONDATAW,
     detail: Option<Child>,
+    detail_hidden: bool,
     updater: Updater,
     error: bool,
     key: String,
@@ -109,9 +125,21 @@ impl Widget<'_> {
     unsafe fn open(&mut self, action: &str) {
         if let Some(child) = self.detail.as_mut() {
             if matches!(child.try_wait(), Ok(None)) {
-                let w = FindWindowW(wide("ModelTideDetails").as_ptr(), null());
-                if !w.is_null() {
-                    SetForegroundWindow(w);
+                if let Some(hwnd) = detail_window(child) {
+                    if self.detail_hidden {
+                        let view = match action {
+                            "--settings" => SHOW_SETTINGS,
+                            "--interval" => SHOW_INTERVAL,
+                            _ => SHOW_USAGE,
+                        };
+                        AllowSetForegroundWindow(child.id());
+                        if PostMessageW(hwnd, OPEN_PANEL, view, 0) != 0 {
+                            self.detail_hidden = false;
+                            self.hide();
+                        }
+                    } else {
+                        SetForegroundWindow(hwnd);
+                    }
                 }
                 return;
             }
@@ -122,10 +150,12 @@ impl Widget<'_> {
         }
         cmd.arg(format!("--center-x={}", self.center))
             .arg(format!("--top-y={}", self.top))
+            .arg(format!("--widget-hwnd={}", self.hwnd as usize))
             .arg(format!("--widget-owner={}", std::process::id()));
         match cmd.spawn() {
             Ok(child) => {
                 self.detail = Some(child);
+                self.detail_hidden = false;
                 self.hide();
             }
             Err(e) => self.notice(&format!("{}: {e}", self.label("detailFailed"))),
@@ -159,12 +189,14 @@ impl Widget<'_> {
     }
     unsafe fn follow(&mut self) -> Result<()> {
         if let Some(child) = &mut self.detail {
-            let Some(status) = child.try_wait()? else {
+            if let Some(status) = child.try_wait()? {
+                self.detail = None;
+                self.detail_hidden = false;
+                if !status.success() {
+                    self.notice(self.label("detailFailed"))
+                }
+            } else if !self.detail_hidden {
                 return Ok(());
-            };
-            self.detail = None;
-            if !status.success() {
-                self.notice(self.label("detailFailed"))
             }
         }
         if !self.target.is_null() && IsWindow(self.target) == 0 {
@@ -229,13 +261,15 @@ impl Widget<'_> {
         let mut dirty = old != self.cfg || self.face.active != active || self.error != error;
         self.error = error;
         self.face.active = active;
-        if old["alwaysOnTop"] != self.cfg["alwaysOnTop"] || self.key.is_empty() {
+        // Showing the layered window can drop WS_EX_TOPMOST without a settings change.
+        let topmost = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+        if topmost != (self.cfg["alwaysOnTop"] == true) {
             SetWindowPos(
                 self.hwnd,
-                if self.cfg["alwaysOnTop"] == true {
-                    HWND_TOPMOST
-                } else {
+                if topmost {
                     HWND_NOTOPMOST
+                } else {
+                    HWND_TOPMOST
                 },
                 0,
                 0,
@@ -521,6 +555,16 @@ impl Widget<'_> {
                     LEAVE => self.hover()?,
                     _ => (),
                 }
+            } else if msg.hwnd == self.hwnd && msg.message == PANEL_HIDDEN {
+                if self
+                    .detail
+                    .as_ref()
+                    .is_some_and(|child| child.id() as usize == msg.wParam)
+                {
+                    self.detail_hidden = true;
+                    self.follow()?;
+                    self.snapshot()?;
+                }
             } else if msg.message == EVENT {
                 match msg.wParam as u32 {
                     WM_MOUSEMOVE => self.hover()?,
@@ -592,6 +636,7 @@ pub fn run(svc: &Service, updating: &Signal) -> Result<()> {
             search: now,
             cfg: svc.config(),
             detail: None,
+            detail_hidden: false,
             updater: Updater::default(),
             key: String::new(),
             seq: 0,
@@ -608,10 +653,7 @@ pub fn run(svc: &Service, updating: &Signal) -> Result<()> {
         let outcome = widget.events(updating);
         Shell_NotifyIconW(NIM_DELETE, &widget.tray);
         if let Some(child) = &widget.detail {
-            let window = FindWindowW(wide("ModelTideDetails").as_ptr(), null());
-            let mut pid = 0;
-            GetWindowThreadProcessId(window, &mut pid);
-            if pid == child.id() {
+            if let Some(window) = detail_window(child) {
                 PostMessageW(window, WM_CLOSE, 0, 0);
             }
         }

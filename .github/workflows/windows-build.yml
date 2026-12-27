@@ -18,6 +18,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      MODELTIDE_TEST_RUNTIME: release/win-unpacked
     steps:
       - uses: actions/checkout@v4
       - name: Set release version from tag
@@ -27,21 +29,18 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - run: rustup default stable-msvc
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Build application and bundle Node runtime
+      - name: Build Rust binaries and React interface
         run: npm run package
       - name: UI and MCP regression tests
         run: npm run test:ui
       - name: Slow history query and refresh regression tests
         run: npm run test:range-refresh
-      - name: Native updater tests
-        run: npm run test:updater
       - name: Codex lifecycle tests
         run: npm run test:native
-      - name: Widget visibility tests
-        run: npm run test:visibility
       - name: Install NSIS if needed
         shell: pwsh
         run: |

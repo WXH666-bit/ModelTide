@@ -10,15 +10,15 @@
 
 本机 Codex 用量挂件。Logo 根据用户提供的 Codex 龙娘参考图制作，采用银白、淡紫与深紫配色的托腮龙娘与浪花；数据全部保存在本机。
 
-Logo 原图为 `src/ui/assets/logo-source.png`，轻量显示版本为 `logo.png`，Windows 多尺寸图标为 `modeltide.ico`（16–256 px）。使用内置 image_gen 生成，完整提示词保存在同目录的 `logo-prompt.txt`。运行 `npm run icons` 可重新导出显示图与 ICO；`npm run package` 会将图标嵌入原生挂件和 Electron 详情程序。
+Logo 原图为 `src/ui/assets/logo-source.png`，轻量显示版本为 `logo.png`，Windows 多尺寸图标为 `modeltide.ico`（16–256 px）。使用内置 image_gen 生成，完整提示词保存在同目录的 `logo-prompt.txt`。运行 `npm run icons` 可重新导出显示图与 ICO；`npm run package` 会将图标嵌入原生挂件和 WebView2 详情程序。
 
 ## 使用
 
-需要 Windows 10/11 x64 与 .NET Framework 4.8（当前 Windows 10/11 通常已具备）。下载构建产物中的 `ModelTide-<版本>-Setup-x64.exe` 并安装；安装包包含 Node.js 运行时和 Electron，无需另装 Node。安装向导提供“选择安装位置”，默认路径为 `%LOCALAPPDATA%/Programs/ModelTide`，也可选择其他磁盘中的目录。重装时默认带出已有安装位置，托盘更新继续使用当前目录。可从开始菜单启动。卸载时保留个人设置和统计索引。
+需要 Windows 10/11 x64。详情窗口依赖 Microsoft Edge WebView2 Runtime。下载安装包 `ModelTide-<版本>-Setup-x64.exe` 后运行即可。挂件、统计、启动侦测和 MCP 均为 Rust 原生程序。安装向导提供“选择安装位置”，默认路径为 `%LOCALAPPDATA%/Programs/ModelTide`，也可选择其他磁盘中的目录。重装时默认带出已有安装位置，托盘更新继续使用当前目录。可从开始菜单启动。卸载时保留个人设置和统计索引。
 
 源码工作目录、浏览器下载目录和程序安装目录彼此独立。若要将已安装的程序搬到其他磁盘，先退出并卸载旧程序，再在安装向导中选择新路径；用量数据和设置仍保存在 `%APPDATA%/ModelTide`。
 
-也可使用完整的 `release/win-unpacked` 文件夹并运行其中的 `ModelTide.exe`；不能只复制这个启动文件。这是原生常驻挂件，Electron 详情只在点击后启动，Esc 收起时退出详情进程。首次整理流式读取本机日志，随后默认每 30 分钟读取新增内容并统一更新今天、近 7 天和近 30 天的缓存。托盘及详情设置可选择 5、15、30、60、120 分钟，或自定义 1–1440 分钟；修改自动保存。点击刷新可立即更新，切换范围直接读取缓存。跨自然日或更换统计时区会刷新。拖动详情面板标题可以移动详情窗口。手动覆盖安装或卸载前请关闭挂件，并临时关闭“跟随 Codex 启动”以释放侦测器文件。
+也可使用完整的 `release/win-unpacked` 文件夹并运行其中的 `ModelTide.exe`；不能只复制这个启动文件。这是原生常驻挂件，WebView2 详情只在点击后启动，Esc 收起时退出详情进程。首次整理流式读取本机日志，随后默认每 30 分钟读取新增内容并统一更新今天、近 7 天和近 30 天的缓存。托盘及详情设置可选择 5、15、30、60、120 分钟，或自定义 1–1440 分钟；修改自动保存。点击刷新可立即更新，切换范围直接读取缓存。跨自然日或更换统计时区会刷新。拖动详情面板标题可以移动详情窗口。手动覆盖安装或卸载前请关闭挂件，并临时关闭“跟随 Codex 启动”以释放侦测器文件。
 
 挂件固定在 Codex 所在显示器工作区的顶部中央，收起时只显示一条细线。将鼠标移到细线或它正上方的屏幕边缘，即可展开半透明预览，查看今日总量、每小时用量趋势和输入输出。移开 220 毫秒后自动收起。点击刷新图标立即更新，点击齿轮直接进入设置，点击其余区域打开详情。右击挂件或托盘图标可打开菜单。旧版挂件的拖动位置不再参与定位。
 
@@ -28,7 +28,7 @@ Logo 原图为 `src/ui/assets/logo-source.png`，轻量显示版本为 `logo.png
 
 托盘包含展开面板、刷新、置顶、时区、跟随 Codex 启动、开机启动侦测程序、检查更新和退出。
 
-“开机启动侦测程序”只添加当前用户启动项 ModelTideWatcher，登录 Windows 时仅运行不加载 WPF/Electron 的轻量侦测器，不直接打开挂件。“跟随 Codex 启动”独立控制自动启动：开启后，侦测器每 2 秒检查 Codex 进程，发现 Codex 后启动挂件及统计服务；关闭后不会自动启动挂件，仍可手动打开。只开启跟随时在本次登录中生效，要重启电脑后继续跟随，请同时开启两个选项。关闭跟随后，若开机启动仍开启则侦测器保持待命，否则退出。两个选项默认关闭，不需要管理员权限。重新安装和手动启动会按保存的偏好恢复启动项，并移除旧版直接启动挂件的启动项。
+“开机启动侦测程序”只添加当前用户启动项 ModelTideWatcher，登录 Windows 时仅运行独立的 Rust 侦测器，不直接打开挂件。“跟随 Codex 启动”独立控制自动启动：开启后，侦测器每 2 秒检查 Codex 进程，发现 Codex 后启动挂件及统计服务；关闭后不会自动启动挂件，仍可手动打开。只开启跟随时在本次登录中生效，要重启电脑后继续跟随，请同时开启两个选项。关闭跟随后，若开机启动仍开启则侦测器保持待命，否则退出。两个选项默认关闭，不需要管理员权限。重新安装和手动启动会按保存的偏好恢复启动项，并移除旧版直接启动挂件的启动项。
 
 开启跟随时，Codex 完全退出后，挂件、详情和统计服务也退出，只保留侦测器；再次打开 Codex 时恢复。最小化或切换应用不会触发退出；多个 Codex 实例需要全部退出。手动退出挂件后，本次 Codex 会话不会立即重启它；下一次 Codex 打开时再启动。
 
@@ -52,15 +52,15 @@ Logo 原图为 `src/ui/assets/logo-source.png`，轻量显示版本为 `logo.png
 
 插件目录在 `release/modeltide-plugin`，提供标准 plugin.json、mcp.json、skill 和 Codex 兼容清单。应用需要先运行，MCP 仅通过当前用户路径派生的 Windows 命名管道读取聚合结果，不开放 TCP 端口。
 
-也可以直接连接 MCP（将路径改为实际解压位置）：
+也可以直接连接安装目录里的 MCP 程序。自定义安装位置时请相应调整路径。旧版手动配置中指向 node.exe 和 mcp.cjs 的命令需要更新。
 
 ```powershell
-codex mcp add modeltide -- "$env:LOCALAPPDATA\Programs\ModelTide\resources\node.exe" "C:\path\to\modeltide-plugin\server\mcp.cjs"
+codex mcp add modeltide -- "$env:LOCALAPPDATA\Programs\ModelTide\modeltide-mcp.exe"
 ```
 
 可调用 `get_usage_summary`、`get_usage_breakdown`、`open_usage_widget`。查询参数：`range` 为 today/7d/30d/month/custom；自定义时提供 YYYY-MM-DD 格式的 start/end；可选 timezone、model。结果包含统计、模型明细、时间分桶、覆盖状态和更新时间。直接 MCP 配置也提供在 `release/mcp-config.json`。
 
-也可安装项目提供的本地插件市场（这种方式的默认 MCP 命令使用 PATH 中的 Node.js 24+）：
+也可安装项目提供的本地插件市场，插件自带 Windows x64 MCP 程序。
 
 ```powershell
 codex plugin marketplace add "C:\path\to\ModelTide"
@@ -80,24 +80,26 @@ codex plugin add modeltide@modeltide-local
 
 ## 开发与验证
 
+运行 `npm run build` 后可通过 `npm start` 启动。主程序和安装包使用 package.json 的版本。旧版 SQLite 索引与 settings.json 可直接沿用，原日志已删除的历史记录仍会保留。旧版 TypeScript 统计代码仅作为 tests/legacy 中的兼容性测试基准。
+
 ```powershell
 npm ci
-npm run build
-npm start
 npm run typecheck
 npm test
+npm run build
 npm run test:ui
-npm run test:native
+npm run test:range-refresh
 npm run package
+npm run test:native
 npm run test:packaged
 npm run installer
-npm run test:updater
 npm run test:update-install
+npm run test:startup-install
 ```
 
-常驻部分是原生 WPF 小窗口与一个 Node 统计服务；没有常驻 Electron。详情界面用单个 Electron 窗口，收起后退出整个详情进程组。日志按 256 KiB 分块读取；SQLite 页缓存限制为 4 MiB，Node 老生代堆限制为 64 MiB，聚合在数据库执行。可选的跟随启动侦测器不加载 WPF。实际测量记录见 tests/VALIDATION.md。
+挂件和统计线程共用一个 Rust 进程。Win32 分层窗口用 GDI+ 绘制，详情在独立 WebView2 进程中按需加载 React。索引器按 256 KiB 分块，SQLite 页缓存为 4 MiB。一次查询只遍历一次候选事件，按选定时区统计总量、模型和时间分桶。详见 tests/VALIDATION.md。
 
-开发需要 Windows x64、Node.js 24+ 和 .NET Framework 编译器；生成安装包还需要 NSIS 3（或设置 `MODELTIDE_MAKENSIS`）。本地重新打包前应退出正在运行的 release 程序与侦测器。Node 运行时沿用构建机版本，携带对应许可证。
+开发需要 Windows x64、Rust stable MSVC、Visual Studio C++ 生成工具、Windows SDK 和 Node.js 24+。安装包需要 NSIS 3，支持设置 MODELTIDE_MAKENSIS。测试使用系统 .NET Framework 编译器构建模拟 Codex 进程。重新打包前请退出该构建目录中正在运行的程序。
 
 ## GitHub Actions 构建
 
@@ -124,7 +126,7 @@ git push origin v0.1.0
 
 Windows x64 本地应用，未做代码签名。首次扫描耗时取决于日志大小；扫描期间数据标为整理中。窗口跟随识别官方 Windows Codex 安装路径；非标准客户端仍能通过托盘打开独立面板。
 
-已在当前 Windows 机器检查原生挂件、右键/托盘共用菜单与打包后的详情窗口。100%/200% 缩放、多显示器移动、系统重启后的自启动与 Codex 完整关闭再打开仍需人工验收；原生自动测试需要本机 Codex 正在运行。
+自动测试使用隔离的模拟 Codex 进程。不同缩放比例下的多屏切换、系统重启后的自启动和真实 Codex 的窗口切换仍需人工验收。
 
 ## 许可证
 
@@ -142,7 +144,7 @@ ModelTide is a local Codex token-usage companion for Windows, with a silver-hair
 
 ### Install and use
 
-Download `ModelTide-<version>-Setup-x64.exe` from [GitHub Releases](https://github.com/WXH666-bit/ModelTide/releases). Windows 10/11 x64 and .NET Framework 4.8 are required. The installer bundles Node.js and Electron, so end users do not need to install Node separately. The **Choose Install Location** page lets you select a directory on another drive; the initial default is `%LOCALAPPDATA%/Programs/ModelTide`. Reinstalling defaults to the registered installation directory, and tray updates continue to use the current directory. A Start menu shortcut is added. Uninstalling preserves personal settings and the usage index.
+Download `ModelTide-<version>-Setup-x64.exe` from [GitHub Releases](https://github.com/WXH666-bit/ModelTide/releases). The application targets Windows 10/11 x64. The details panel requires the Microsoft Edge WebView2 Runtime. The Rust widget, usage engine, startup watcher and MCP server run natively. The **Choose Install Location** page lets you select a directory on another drive; the initial default is `%LOCALAPPDATA%/Programs/ModelTide`. Reinstalling defaults to the registered installation directory, and tray updates continue to use the current directory. A Start menu shortcut is added. Uninstalling preserves personal settings and the usage index.
 
 The source workspace, browser download folder and installed application directory are independent. To relocate an existing installation, quit and uninstall the old application first, then choose the new path in the installer. Usage data and preferences stay in `%APPDATA%/ModelTide`.
 
@@ -156,7 +158,7 @@ The detail window keeps the previous result for each cached range, date, time zo
 
 Right-click the widget or its tray icon to open the usage panel, refresh, change always-on-top, choose a time zone or language, configure startup, or quit. Usage refreshes every 30 minutes by default; choose 5, 15, 30, 60 or 120 minutes, or a custom whole number from 1 to 1440, in the tray or panel settings. Changes save automatically. A single refresh updates the today, 7-day and 30-day caches together. Switching ranges reads cached results; Refresh updates immediately. A new local day or a statistics time-zone change also triggers a refresh.
 
-**Start watcher at sign-in** registers only the lightweight `ModelTideWatcher` in the current user's sign-in entries. It loads neither WPF nor Electron and never directly opens the widget. **Start with Codex** independently controls automatic startup: when enabled, the watcher checks Codex processes every two seconds and starts the widget and collector when Codex is present. When disabled, the widget can still be opened manually. Following without sign-in startup applies only to the current Windows session; enable both to keep following after a reboot. Turning off following keeps the watcher idle if sign-in startup remains enabled, otherwise it exits. Both options are off by default and require no administrator access. Reinstalling or manually launching restores sign-in entries from saved preferences and removes the legacy entry that directly launched the widget.
+**Start watcher at sign-in** registers only the lightweight `ModelTideWatcher` in the current user's sign-in entries. It runs independently of the widget and its WebView2 details window. **Start with Codex** independently controls automatic startup: when enabled, the watcher checks Codex processes every two seconds and starts the widget and collector when Codex is present. When disabled, the widget can still be opened manually. Following without sign-in startup applies only to the current Windows session; enable both to keep following after a reboot. Turning off following keeps the watcher idle if sign-in startup remains enabled, otherwise it exits. Both options are off by default and require no administrator access. Reinstalling or manually launching restores sign-in entries from saved preferences and removes the legacy entry that directly launched the widget.
 
 While following is enabled, closing all Codex instances exits the widget, details and collector, leaving only the watcher. Opening Codex again restarts them. Minimizing Codex or switching apps does not shut them down. Manually quitting the widget does not immediately relaunch it in the same Codex session; the next Codex launch can start it again.
 
@@ -189,16 +191,16 @@ Checks contact this project's GitHub Release only when requested. There is no pe
 - Missing data appears as a dash or a chart gap, not zero. Each usage increment belongs to its recorded event timestamp and current model context; finer timing cannot be reconstructed from aggregate records.
 - Statistics cover locally retained records only. They are not a bill, plan balance, or cross-device total. The index retains observed usage even if source logs are later removed.
 
-Initial indexing streams historical logs; later scans read appended content every ten seconds. Today uses local hourly buckets; other ranges use daily buckets. Filters, model totals, and trend totals share the same accounting.
+Initial indexing streams historical logs; later scans read appended content at the configured interval (30 minutes by default). Today uses local hourly buckets; other ranges use daily buckets. Filters, model totals, and trend totals share the same accounting.
 
 ### Local plugin and MCP
 
 The optional `modeltide-plugin.zip` contains standard manifests, a skill, and a bundled MCP server. Start the widget first. MCP communicates with the local service through a Windows named pipe, with no TCP listener.
 
-For an installed application, connect MCP directly using its bundled Node runtime (replace the plugin path):
+For an installed application, point MCP to the native binary. Adjust the path for a custom installation. Replace any old manual Node command with this command.
 
 ```powershell
-codex mcp add modeltide -- "$env:LOCALAPPDATA\Programs\ModelTide\resources\node.exe" "C:\path\to\modeltide-plugin\server\mcp.cjs"
+codex mcp add modeltide -- "$env:LOCALAPPDATA\Programs\ModelTide\modeltide-mcp.exe"
 ```
 
 Tools: `get_usage_summary`, `get_usage_breakdown`, and `open_usage_widget`. Query arguments include `range` (`today/7d/30d/month/custom`), optional IANA `timezone` and `model`, and `start/end` in YYYY-MM-DD form for custom ranges. Responses include totals, groups, coverage, and last-update information.
@@ -210,29 +212,32 @@ codex plugin marketplace add "C:\path\to\ModelTide"
 codex plugin add modeltide@modeltide-local
 ```
 
-The marketplace plugin's default MCP command requires Node.js 24+ on PATH. Do not enable both connections simultaneously, or tools will appear twice. The plugin is distributed locally and is not automatically submitted to the public plugin directory.
+The marketplace plugin includes the Windows x64 MCP executable. Do not enable both connections simultaneously, or tools will appear twice. The plugin is distributed locally and is not automatically submitted to the public plugin directory.
 
 ### Development and validation
 
-Development requires Windows x64, Node.js 24+, and the .NET Framework compiler. NSIS 3 (or `MODELTIDE_MAKENSIS`) is required for the installer.
+Use `npm start` after `npm run build`. The executable resources and installer use the package.json version. Existing settings and SQLite indexes, including records for deleted source logs, are retained. The previous TypeScript engine lives in tests/legacy for compatibility tests only.
+
+Development requires Windows x64, stable MSVC Rust, Visual Studio C++ Build Tools, Windows SDK, and Node.js 24+. The lifecycle tests compile a synthetic Codex process with the system .NET Framework compiler. NSIS 3 (or `MODELTIDE_MAKENSIS`) is required for the installer.
 
 ```powershell
 npm ci
-npm run build
-npm start
 npm run typecheck
 npm test
+npm run build
 npm run test:ui
+npm run test:range-refresh
 npm run package
+npm run test:native
 npm run test:packaged
 npm run installer
-npm run test:updater
 npm run test:update-install
+npm run test:startup-install
 ```
 
-`npm run test:native` exercises startup, shutdown, multiple instances, rapid restart and update coordination using an isolated synthetic Codex process; it does not close the real Codex app. Quit running release executables before rebuilding them. The bundled Node runtime uses the build machine's version and includes its license.
+`npm run test:native` exercises startup, shutdown, multiple instances, rapid restart and update coordination using an isolated synthetic Codex process; it does not close the real Codex app. Quit running release executables before rebuilding them.
 
-Resident processes are a native WPF widget and a Node collector. Electron exists only while details are open. Logs are read in 256 KiB chunks, the SQLite page cache is limited to 4 MiB, and the Node old-generation heap is limited to 64 MiB. Validation notes are in `tests/VALIDATION.md`.
+The Win32/GDI+ widget and usage worker share a Rust process. WebView2 loads the React panel on demand. The worker reads logs in 256 KiB chunks and keeps a 4 MiB SQLite page cache. Each query groups its indexed events in one pass. Validation notes are in `tests/VALIDATION.md`.
 
 Data lives in `%APPDATA%/ModelTide`. For isolated tests, use `MODELTIDE_DATA_DIR` and `MODELTIDE_CODEX_DIR`. Temporary files belong in `tests/tmp/` and are excluded from Git and distributions. There are no network uploads or background model calls.
 
@@ -259,6 +264,6 @@ Publishing waits for all build and test jobs to pass. All files are uploaded to 
 
 The Windows x64 application is unsigned. Initial indexing time depends on log size and is shown as in progress. Window tracking recognizes the official Windows Codex installation; other clients can still use the standalone detail panel from the tray.
 
-Native widget, shared tray menu, and packaged details have been checked on the development machine. Multiple monitors, 100%/200% scaling, Windows sign-in startup, and full Codex minimize/close/reopen transitions still require manual acceptance testing.
+Mixed-DPI monitor transitions, sign-in startup after a reboot and transitions in the real Codex window still require manual acceptance testing.
 
 Project code is licensed under the [MIT License](LICENSE), included in application and plugin distributions. Third-party components retain their respective licenses.

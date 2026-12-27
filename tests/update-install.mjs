@@ -48,12 +48,17 @@ await writeFile(join(codex, 'sessions/fixture.jsonl'), [
 const fakeCodex = launch(stub);
 const widget = launch(join(appRoot, 'ModelTide.exe'));
 const watcher = launch(join(appRoot, 'ModelTide-Watcher.exe'));
-let helper, newCollector;
+let helper, newCollector, installedMcp;
 try {
   const before = await until(() => request('health'));
   await until(async () => (await request('snapshot')).usage.summary?.total === 120);
-  // Exercise closing the on-demand Electron child as part of an update.
+  // Direct MCP connections also keep an EXE mapped in the installation directory.
+  const mcpExe = join(appRoot, 'modeltide-mcp.exe');
+  const hadMcp = await access(mcpExe).then(() => true, () => false);
+  if (hadMcp) installedMcp = spawn(mcpExe, [], { env, windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
+  // Exercise closing the on-demand WebView2 child as part of an update.
   await request('open'); await sleep(3000);
+  if (installedMcp) assert.equal(installedMcp.exitCode, null);
   const download = join(root, `ModelTide-${version}-Setup-x64.exe`);
   await unlink(download).catch(e => { if (e.code !== 'ENOENT') throw e; });
   try { await link(sourceInstaller, download); } // Reuse bytes on NTFS.
@@ -66,10 +71,10 @@ try {
   const helperPath = join(root, 'ModelTide-Update.exe');
   // Test the current helper even when reusing an older baseline installation.
   await copyFile(resolve('release/win-unpacked/ModelTide.exe'), helperPath);
-  await copyFile(resolve('release/win-unpacked/ModelTide.exe.config'), helperPath + '.config');
   const plan = { Installer: download, Sha256: await digest(download), Directory: appRoot, Identity: identity, Language: 'en', Version: version, CollectorPid: before.pid };
   helper = launch(helperPath, ['--apply-update', Buffer.from(JSON.stringify(plan)).toString('base64')]);
   await completed(helper);
+  if (installedMcp) assert.equal(installedMcp.exitCode, 0);
   assert.equal(widget.exitCode, 0); assert.equal(watcher.exitCode, 0);
   const after = await until(async () => { const result = await request('health'); return result.pid !== before.pid && result; });
   newCollector = after.pid;
@@ -90,6 +95,7 @@ try {
   await completed(stopSignal);
   if (remaining?.ownerPid) await until(() => { try { process.kill(remaining.ownerPid, 0); return false; } catch { return true; } });
   await until(() => { if (!newCollector) return true; try { process.kill(newCollector, 0); return false; } catch { return true; } }).catch(() => {});
+  if (installedMcp?.exitCode === null) installedMcp.kill();
   fakeCodex.kill();
   if (widget.exitCode === null) widget.kill(); if (watcher.exitCode === null) watcher.kill();
 }

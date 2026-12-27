@@ -1,0 +1,55 @@
+[package]
+name = "modeltide"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+path = "rust/lib.rs"
+
+[[bin]]
+name = "ModelTide"
+path = "rust/main.rs"
+
+[[bin]]
+name = "ModelTide-Watcher"
+path = "rust/watcher.rs"
+
+[[bin]]
+name = "ModelTide-Details"
+path = "rust/details.rs"
+
+[[bin]]
+name = "modeltide-mcp"
+path = "rust/mcp.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
+memchr = "2"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "sync", "time", "net", "io-util", "macros"] }
+webview2-com = "0.38.2"
+windows = "0.61"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Threading",
+  "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_Security",
+  "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Controls", "Win32_UI_Shell",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus",
+  "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Com"
+] }
+
+[build-dependencies]
+serde_json = "1"
+winresource = "0.1"
+
+[profile.release]
+strip = true

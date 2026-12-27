@@ -1,39 +1,32 @@
 {
   "name": "modeltide",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "author": "WXH666-bit",
   "description": "Local Codex token usage companion",
-  "main": "dist/main.cjs",
   "scripts": {
-    "build": "node node_modules/electron/install.js && node scripts/build.mjs && node scripts/build-native.mjs",
+    "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "cargo test --release --locked && tsx --test tests/*.test.ts",
     "start": "node scripts/start.mjs",
-    "package": "npm run build && electron-builder --win dir --publish never && node scripts/stamp-icons.mjs && node scripts/build-native.mjs release/win-unpacked && node scripts/bundle-runtime.mjs && node scripts/package-plugin.mjs",
+    "package": "node scripts/build.mjs release/win-unpacked && node scripts/package-plugin.mjs",
     "installer": "node scripts/build-installer.mjs",
     "icons": "powershell -NoProfile -File scripts/build-icons.ps1",
     "test:ui": "node tests/ui.mjs",
     "test:range-refresh": "node tests/range-refresh.mjs",
     "test:native": "node tests/native.mjs",
     "test:packaged": "node tests/packaged.mjs",
-    "test:updater": "node tests/updater.mjs",
+    "test:updater": "cargo test --release --locked update",
     "test:update-install": "node tests/update-install.mjs",
     "test:startup-install": "node tests/startup-install.mjs",
-    "test:visibility": "node tests/visibility.mjs",
-    "test:themes": "node tests/themes.mjs"
-  },
-  "dependencies": {
-    "koffi": "3.3.7"
+    "test:visibility": "cargo test --release --locked visibility",
+    "test:themes": "cargo test --release --locked widget_theme && node tests/ui.mjs"
   },
   "devDependencies": {
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "@modelcontextprotocol/sdk": "^1.25.0",
-    "zod": "^3.25.0",
-    "electron": "45.2.3",
-    "electron-builder": "^26.0.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.9.0",
     "tsx": "^4.20.0",
@@ -41,38 +34,5 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "playwright": "^1.56.0"
-  },
-  "build": {
-    "appId": "local.modeltide.details",
-    "productName": "ModelTide-Details",
-    "electronDist": "node_modules/electron/dist",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/main.cjs",
-      "dist/preload.cjs",
-      "dist/ui/**/*",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "dist/collector.cjs",
-        "to": "collector.cjs"
-      },
-      {
-        "from": "src/ui/assets/logo.png",
-        "to": "logo.png"
-      }
-    ],
-    "asar": true,
-    "asarUnpack": [
-      "node_modules/@koromix/koffi-win32-x64/**/*.node"
-    ],
-    "win": {
-      "target": "dir",
-      "icon": "src/ui/assets/modeltide.ico",
-      "signAndEditExecutable": false
-    }
   }
 }

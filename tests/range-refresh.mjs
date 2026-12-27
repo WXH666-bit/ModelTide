@@ -43,7 +43,7 @@ try {
       }
     };
   });
-  const runtime = process.env.MODELTIDE_TEST_RUNTIME || resolve('dist');
+  const runtime = resolve(process.env.MODELTIDE_TEST_RUNTIME || 'dist');
   await page.goto(pathToFileURL(join(runtime, 'ui/index.html')).href);
   await page.waitForFunction(() => document.querySelector('.total-line strong')?.textContent === '120');
   await page.getByRole('button', { name: '近 7 天', exact: true }).click();

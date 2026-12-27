@@ -1,14 +1,25 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile } from 'node:fs/promises';
-await mkdir('dist', { recursive: true });
-await Promise.all([
-  build({ entryPoints: ['src/main.ts'], outfile: 'dist/main.cjs', bundle: true, platform: 'node', format: 'cjs', external: ['electron', 'koffi'], target: 'node24' }),
-  build({ entryPoints: ['src/preload.ts'], outfile: 'dist/preload.cjs', bundle: true, platform: 'node', format: 'cjs', external: ['electron'] }),
-  build({ entryPoints: ['src/mcp.ts'], outfile: 'dist/mcp.cjs', bundle: true, platform: 'node', format: 'cjs', target: 'node22' }),
-  build({ entryPoints: ['src/collector.ts'], outfile: 'dist/collector.cjs', bundle: true, platform: 'node', format: 'cjs', target: 'node24' }),
-  build({ entryPoints: ['src/ui/index.tsx'], outdir: 'dist/ui', bundle: true, splitting: true, format: 'esm', minify: true, define: { 'process.env.NODE_ENV': '"production"' }, target: 'chrome140' })
-]);
-await copyFile('src/ui/index.html', 'dist/ui/index.html');
-await mkdir('dist/ui/assets', { recursive: true });
-await copyFile('src/ui/assets/character.png', 'dist/ui/assets/character.png');
-await copyFile('src/ui/assets/logo.png', 'dist/ui/assets/logo.png');
+import { execFileSync } from 'node:child_process';
+import { mkdir, copyFile, writeFile } from 'node:fs/promises';
+import { join, resolve, relative } from 'node:path';
+
+const output = resolve(process.argv[2] || 'dist');
+execFileSync('cargo', ['build', '--release', '--locked', '--bins'], { stdio: 'inherit', windowsHide: true });
+const binaries = resolve(process.env.CARGO_TARGET_DIR || 'target', 'release');
+await mkdir(join(output, 'ui/assets'), { recursive: true });
+const files = ['ModelTide.exe', 'ModelTide-Details.exe', 'ModelTide-Watcher.exe', 'modeltide-mcp.exe'];
+for (const file of files) await copyFile(join(binaries, file), join(output, file));
+const {outputFiles} = await build({
+  entryPoints: ['src/ui/index.tsx'], outdir: join(output, 'ui'), bundle: true,
+  splitting: true, format: 'esm', minify: true, write: false,
+  define: { 'process.env.NODE_ENV': '"production"' }, target: 'chrome110'
+});
+for (const file of outputFiles) await writeFile(file.path, file.contents);
+for (const file of ['index.html', 'assets/character.png', 'assets/logo.png']) {
+  await copyFile(join('src/ui', file), join(output, 'ui', file));
+}
+await copyFile('LICENSE', join(output, 'LICENSE.txt'));
+if (output === resolve('release/win-unpacked')) {
+  const runtime = [...files, 'LICENSE.txt', 'ui\\index.html', 'ui\\assets\\character.png', 'ui\\assets\\logo.png', ...outputFiles.map(f => relative(output, f.path))];
+  await writeFile('release/runtime-files.json', JSON.stringify(runtime));
+}

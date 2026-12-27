@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { request } from '../src/protocol';
+import { request } from './protocol';
 test('collector restores saved themes, migrates legacy preferences and rejects invalid themes', async () => {
   const root = resolve('tests/tmp/theme-settings');
   await mkdir(join(root, 'data'), { recursive: true });
@@ -14,7 +14,7 @@ test('collector restores saved themes, migrates legacy preferences and rejects i
   process.env.MODELTIDE_DATA_DIR = join(root, 'data');
   let child: ChildProcess | undefined;
   async function start() {
-    child = spawn(process.execPath, ['--import', 'tsx', 'src/collector.ts', `--owner-pid=${process.pid}`], { env: { ...process.env, MODELTIDE_CODEX_DIR: join(root, 'codex') }, windowsHide: true, stdio: 'ignore' });
+    child = spawn(resolve('target/release/ModelTide.exe'), [ `--owner-pid=${process.pid}`], { env: { ...process.env, MODELTIDE_CODEX_DIR: join(root, 'codex') }, windowsHide: true, stdio: 'ignore' });
     for (let i = 0; i < 50; i++) {
       try { await request('health'); return; } catch { await wait(100); }
     }

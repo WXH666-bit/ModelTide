@@ -1,3 +1,4 @@
+import './bridge';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { HostState } from '../types';

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
-import { UsageRefresh, defaultRefreshMinutes, validRefreshMinutes } from '../src/refresh';
+import { UsageRefresh, defaultRefreshMinutes, validRefreshMinutes } from './legacy/refresh';
 import { resolveQuery } from '../src/time';
 import type { Usage } from '../src/types';
 

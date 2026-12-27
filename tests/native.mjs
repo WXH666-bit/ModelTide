@@ -66,7 +66,8 @@ try {
   await assert.rejects(() => request('health'), 'Codex present plus sign-in alone must not launch a widget');
   await writeFile(settingsPath, JSON.stringify({ ...settings, launchAtLogin: true }));
   const health = await until(() => request('health'));
-  assert.ok(health.pid, 'watcher starts widget and collector when Codex is present');
+  assert.ok(health.pid, 'watcher starts the widget when Codex is present');
+  assert.equal(health.ownerPid, health.pid, 'one resident process owns the widget and statistics');
   await request('settings', { launchAtLogin: false });
   startupRegistered(false);
   assert.equal(watcher.exitCode, null, 'turning off sign-in retains following for this session');
@@ -95,7 +96,7 @@ try {
   second.kill(); await stopped(health);
   assert.equal(watcher.exitCode, null, 'only watcher survives closing the last Codex instance');
   const idleMemory = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-Process -Id ${watcher.pid} | Select-Object WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress`], { encoding: 'utf8', windowsHide: true }));
-  // Reopen and close with the Electron detail process running.
+  // Reopen and close with the WebView2 detail process running.
   codex = launch(stub);
   const reopened = await until(() => request('health'));
   assert.notEqual(reopened.pid, health.pid);

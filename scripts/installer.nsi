@@ -33,7 +33,7 @@ Section "Install"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
   ClearErrors
-  File /r "${PROJECT_ROOT}\release\win-unpacked\*"
+  !include "${PROJECT_ROOT}\release\install-files.nsh"
   ${If} ${Errors}
     SetErrorLevel 1
     Quit

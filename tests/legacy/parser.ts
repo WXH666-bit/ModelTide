@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Counts } from './types';
+import type { Counts } from '../../src/types';
 export interface ParseState { session: string; model: string; created: string; parent: string | null; previous: Counts | null; boundary: string | null }
 export interface TokenEvent extends Counts { key: string; session: string; timestamp: string; model: string; uncertain: boolean }
 export const emptyCounts = (): Counts => ({ input: 0, output: 0, cached: 0, reasoning: 0 });

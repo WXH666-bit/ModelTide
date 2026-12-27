@@ -1,8 +1,8 @@
 import { setImmediate as yieldTurn } from 'node:timers/promises';
-import { dateParts, resolveQuery } from './time';
-import type { Query, Settings, Usage } from './types';
+import { dateParts, resolveQuery } from '../../src/time';
+import type { Query, Settings, Usage } from '../../src/types';
 
-export { defaultRefreshMinutes, validRefreshMinutes } from './refresh-settings';
+export { defaultRefreshMinutes, validRefreshMinutes } from '../../src/refresh-settings';
 interface Source { scan(): Promise<void>; query(q: Query, now: number, timezone: string): Usage }
 
 /** One owner for scanning and publishing complete, bounded usage snapshots. */

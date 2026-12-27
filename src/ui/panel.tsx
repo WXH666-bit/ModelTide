@@ -12,17 +12,18 @@ const rangeKeys: [Range, MessageKey][] = [['today', 'today'], ['7d', 'week'], ['
 
 function RefreshSetting({ minutes, language, onChange }: { minutes: number; language: Language; onChange: (v: { refreshIntervalMinutes: number }) => Promise<void> }) {
   const presets = [5, 15, 30, 60, 120];
-  const [custom, setCustom] = useState(!presets.includes(minutes));
+  const editInterval = location.hash === '#interval';
+  const [custom, setCustom] = useState(editInterval || !presets.includes(minutes));
   const [draft, setDraft] = useState(String(minutes));
   const [invalid, setInvalid] = useState(false);
-  const editing = useRef(false);
+  const editing = useRef(editInterval);
   useEffect(() => { if (!editing.current) { setDraft(String(minutes)); setCustom(!presets.includes(minutes)); } }, [minutes]);
   const save = async () => { const value = Number(draft); setInvalid(!validRefreshMinutes(value)); if (validRefreshMinutes(value)) { if (value !== minutes) await onChange({ refreshIntervalMinutes: value }); editing.current = false; setDraft(String(value)); } };
   return <div>
     <label>{t(language, 'refreshInterval')}<select aria-label={t(language, 'refreshInterval')} value={custom ? 'custom' : String(minutes)} onChange={e => { const isCustom = e.target.value === 'custom'; editing.current = isCustom; setCustom(isCustom); setInvalid(false); if (!isCustom) void onChange({ refreshIntervalMinutes: Number(e.target.value) }); }}>
       {presets.map(value => <option key={value} value={value}>{t(language, 'refreshMinutes', { minutes: value })}</option>)}<option value="custom">{t(language, 'custom')}</option>
     </select></label>
-    {custom && <label>{t(language, 'customRefresh')}<input aria-label={t(language, 'customRefresh')} type="number" min="1" max="1440" step="1" value={draft} onChange={e => { editing.current = true; setDraft(e.target.value); }} onBlur={() => void save()} onKeyDown={e => { if (e.key === 'Enter') void save(); }}/></label>}
+    {custom && <label>{t(language, 'customRefresh')}<input aria-label={t(language, 'customRefresh')} autoFocus={editInterval} type="number" min="1" max="1440" step="1" value={draft} onChange={e => { editing.current = true; setDraft(e.target.value); }} onBlur={() => void save()} onKeyDown={e => { if (e.key === 'Enter') void save(); }}/></label>}
     {invalid && <p role="alert">{t(language, 'invalidRefreshInterval')}</p>}
   </div>;
 }
@@ -57,7 +58,7 @@ export default function Panel({ host }: { host: HostState }) {
   const { data, key: queryKey, error: queryError, retry } = useUsage(q, host);
   const [actionError, setError] = useState('');
   const error = queryError || actionError;
-  const [settingsOpen, setSettingsOpen] = useState(location.hash === '#settings');
+  const [settingsOpen, setSettingsOpen] = useState(location.hash === '#settings' || location.hash === '#interval');
   const [themeBusy, setThemeBusy] = useState(false);
   const [zonesOpen, setZonesOpen] = useState(false);
   const [zoneBusy, setZoneBusy] = useState(false);

@@ -3,8 +3,8 @@ import { readdir, stat, open, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { initialState, parseRecord, type ParseState } from './parser';
-import { addDays, dateParts, resolveQuery } from './time';
-import type { Query, Usage, Summary } from './types';
+import { addDays, dateParts, resolveQuery } from '../../src/time';
+import type { Query, Usage, Summary } from '../../src/types';
 
 interface FileState { path: string; offset: number; size: number; mtime: number; state: string }
 const sumColumns = 'coalesce(sum(input),0) input, coalesce(sum(output),0) output, coalesce(sum(cached),0) cached, coalesce(sum(reasoning),0) reasoning, coalesce(sum(input+output),0) total, count(distinct session) sessions';

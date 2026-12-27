@@ -1,4 +1,6 @@
-import { _electron as electron } from 'playwright';
+import {openDetails} from './webview.mjs';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createConnection } from 'node:net';
@@ -22,20 +24,34 @@ await writeFile(file, rows.map(JSON.stringify).join('\n') + '\n');
 const env = { ...process.env, MODELTIDE_DATA_DIR: join(root, 'data'), MODELTIDE_CODEX_DIR: join(root, 'codex'), MODELTIDE_TEST_STANDALONE: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
 // A direct collector call simulates a tray change without the renderer IPC notification.
-function trayTheme(theme) { return new Promise((resolve, reject) => {
+const trayTheme = theme => request('settings', {theme});
+function request(method, params) { return new Promise((resolve, reject) => {
   const pipe = '\\\\.\\pipe\\modeltide-' + createHash('sha256').update(env.MODELTIDE_DATA_DIR).digest('hex').slice(0, 16);
   const socket = createConnection(pipe); let data = '';
-  socket.setEncoding('utf8'); socket.setTimeout(4000, () => { socket.destroy(); reject(Error('theme sync timeout')); });
-  socket.on('error', reject); socket.on('connect', () => socket.write(JSON.stringify({ method: 'settings', params: { theme } }) + '\n'));
+  socket.setEncoding('utf8'); socket.setTimeout(4000, () => { socket.destroy(); reject(Error('pipe timeout')); });
+  socket.on('error', reject); socket.on('connect', () => socket.write(JSON.stringify({ method, params }) + '\n'));
   socket.on('data', chunk => { data += chunk; if (!data.includes('\n')) return; socket.end(); const reply = JSON.parse(data); reply.error ? reject(Error(reply.error)) : resolve(reply.result); });
 }); }
 
-const runtime = process.env.MODELTIDE_TEST_RUNTIME;
-const app = await electron.launch({ args: [runtime ? join(runtime, 'main.cjs') : '.'], env, timeout: 30000 });
+// Playwright's page predicate treats the Promise itself as truthy. Poll the
+// resolved value when the assertion crosses the WebView2 bridge.
+async function waitForBridge(page, predicate) {
+  const deadline = Date.now() + 15000;
+  do {
+    if (await page.evaluate(predicate)) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  } while (Date.now() < deadline);
+  throw Error('Bridge condition timed out: ' + predicate);
+}
+const runtime = resolve(process.env.MODELTIDE_TEST_RUNTIME || 'dist');
+const host = spawn(join(runtime,'ModelTide.exe'), ['--owner-pid='+process.pid], {env,windowsHide:true,stdio:'inherit'});
+const exit = once(host, 'exit');
+let app;
 const errors = [];
 let client;
 try {
-  const page = await app.firstWindow(); page.on('pageerror', e => errors.push(e.message));
+  app = await openDetails(runtime, env, host.pid);
+  const page = app.page; page.on('pageerror', e => errors.push(e.message));
   await page.getByRole('heading', { name: 'ModelTide.' }).waitFor();
   await page.waitForFunction(() => document.querySelectorAll('.models li').length === 3);
   assert.equal(await page.getByAltText('ModelTide 托腮龙娘 Logo').evaluate(img => img.complete && img.naturalWidth === 256 && img.naturalHeight === 256), true);
@@ -47,13 +63,13 @@ try {
   assert.equal(await page.locator('footer').innerText().then(t => /仅本机保留记录|归属待确认/.test(t)), false);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('combobox', { name: '自动刷新间隔', exact: true }).selectOption('60');
-  await page.waitForFunction(async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 60);
+  await waitForBridge(page, async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 60);
   await page.getByRole('combobox', { name: '自动刷新间隔', exact: true }).selectOption('custom');
   // A late tray notification for the previous preset must not unmount the custom editor.
   await page.evaluate(() => window.modeltide.settings({ refreshIntervalMinutes: 60 }));
   await page.getByRole('spinbutton', { name: '自定义间隔（分钟）', exact: true }).fill('45');
   await page.getByRole('spinbutton', { name: '自定义间隔（分钟）', exact: true }).press('Enter');
-  await page.waitForFunction(async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 45);
+  await waitForBridge(page, async () => (await window.modeltide.state()).settings.refreshIntervalMinutes === 45);
   await assert.rejects(() => page.evaluate(() => window.modeltide.settings({ refreshIntervalMinutes: 0 })), /1–1440/);
   for (const [id, label] of [['dark', '深色'], ['light', '浅色'], ['violet', '龙娘淡紫']]) {
     await page.getByRole('radio', { name: label, exact: true }).click();
@@ -69,10 +85,6 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('.models li').length === 3);
     await page.screenshot({ path: join(root, `theme-${id}.png`) });
     assert.ok(await page.locator('.panel-body').evaluate(el => el.scrollWidth <= el.clientWidth), 'overview fits the window');
-    if (runtime) {
-      const html = (await page.content()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replaceAll('./index.css', './runtime/ui/index.css').replaceAll('./assets/', './runtime/ui/assets/');
-      await writeFile(join(runtime, '..', `theme-${id}.html`), html);
-    }
     await page.getByRole('button', { name: '设置', exact: true }).click();
   }
   await trayTheme('dark');
@@ -94,7 +106,7 @@ try {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   assert.equal(await page.getByRole('checkbox', { name: '仅在 Codex 中显示', exact: true }).isChecked(), true);
   await page.getByRole('checkbox', { name: '仅在 Codex 中显示', exact: true }).click();
-  await page.waitForFunction(async () => (await window.modeltide.state()).settings.onlyInCodex === false);
+  await waitForBridge(page, async () => (await window.modeltide.state()).settings.onlyInCodex === false);
   await page.waitForFunction(() => document.querySelector('.settings input[type=checkbox]')?.checked === false);
   await page.getByRole('button', { name: /^统计时区 / }).click();
   await page.getByLabel('搜索地区或时区').fill('北京');
@@ -108,7 +120,7 @@ try {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('button', { name: '今天', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.models li').length === 3);
-  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+  assert.equal(app.context.pages().length, 1);
   // Language switching, searchable regions, validation and saved preferences.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('combobox', { name: '界面语言' }).selectOption('en');
@@ -152,13 +164,13 @@ try {
   await page.getByRole('button', { name: /^Statistics time zone Beijing/ }).waitFor();
   assert.equal(await page.getByRole('checkbox', { name: 'Show only in Codex', exact: true }).isChecked(), false);
   await page.getByRole('checkbox', { name: 'Show only in Codex', exact: true }).click();
-  await page.waitForFunction(async () => (await window.modeltide.state()).settings.onlyInCodex === true);
+  await waitForBridge(page, async () => (await window.modeltide.state()).settings.onlyInCodex === true);
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('zh-CN');
   await page.getByRole('heading', { name: '挂件设置' }).waitFor();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   // MCP handshake, all three public tools, and structured reconciliation.
   client = new Client({ name: 'modeltide-test', version: '1.0.0' });
-  const transport = new StdioClientTransport({ command: process.execPath, args: [runtime ? join(runtime, 'mcp.cjs') : resolve('dist/mcp.cjs')], env });
+  const transport = new StdioClientTransport({ command: join(runtime,'modeltide-mcp.exe'), args: [], env });
   await client.connect(transport);
   assert.equal((await client.listTools()).tools.length, 3);
   const summary = await client.callTool({ name: 'get_usage_summary', arguments: { range: 'today' } });
@@ -167,18 +179,26 @@ try {
   assert.equal(breakdown.structuredContent.models.reduce((n, m) => n + m.total, 0), 12900000);
   const opened = await client.callTool({ name: 'open_usage_widget', arguments: {} }); assert.equal(opened.structuredContent.opened, true);
   await page.locator('.panel').waitFor();
-  const expandedMetrics = await app.evaluate(({ app }) => app.getAppMetrics());
+  const expandedMetrics = await page.evaluate(() => ({width: innerWidth, height: innerHeight}));
   // Queries do not scan: appended records stay unchanged until a manual refresh publishes all ranges.
   const next = { type: 'event_msg', timestamp: stamp(0), payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input + 100, output_tokens: output + 20, cached_input_tokens: input * .8, reasoning_output_tokens: output * .5 } } } };
   const addedAt = Date.now(); await appendFile(file, JSON.stringify(next) + '\n');
   assert.equal((await page.evaluate(() => window.modeltide.query({ range: 'today' }))).summary.total, 12900000);
   await page.getByRole('button', { name: '刷新', exact: true }).click();
-  await page.waitForFunction(async () => (await window.modeltide.query({ range: 'today' })).summary?.total === 12900120, undefined, { timeout: 15000 });
-  for (const range of ['7d', '30d']) assert.equal((await page.evaluate(range => window.modeltide.query({ range }), range)).summary.total, 12900120);
+  await waitForBridge(page, async () => (await window.modeltide.query({ range: 'today' })).summary?.total === 12900120);
+  const refreshed = await page.evaluate(() => Promise.all(['today', '7d', '30d'].map(range => window.modeltide.query({ range }))));
+  assert.equal(new Set(refreshed.map(v => v.updatedAt)).size, 1, 'publish the three presets together');
+  for (const value of refreshed) assert.equal(value.summary.total, 12900120);
   await page.waitForFunction(() => document.querySelector('.total-line')?.getAttribute('title')?.includes('12,900,120'));
   assert.equal(errors.length, 0, errors.join('\n'));
   await writeFile(join(root, 'report.json'), JSON.stringify({ passed: true, rendererErrors: errors, updateLatencyMs: Date.now() - addedAt, expandedMetrics, oneWindow: true }, null, 2));
   await client.close(); client = null;
-  const closed = app.waitForEvent('close'); await page.keyboard.press('Escape').catch(e => { if (!String(e).includes('closed')) throw e; }); await closed;
+  const closed = app.waitForExit(); await page.keyboard.press('Escape').catch(e => { if (!String(e).includes('closed')) throw e; }); await closed;
   console.log('PASS: UI ranges, filtering, empty state, settings, detail process exits on collapse, single window, MCP tools and incremental refresh.');
-} finally { await client?.close(); await app.close(); }
+} finally {
+  await client?.close(); await app?.close();
+  if (host.exitCode === null) {
+    await request('shutdown', { ownerPid: process.pid }).catch(() => host.kill());
+    await exit;
+  }
+}

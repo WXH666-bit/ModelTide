@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { resolve, join } from 'node:path';
 const root = resolve('tests/tmp/startup-install'), data = join(root, 'data');
-// Reuse the existing integration runtime, never a second copy of Electron or Node.
+// Reuse the existing integration runtime, never a second copy of the app.
 const appRoot = resolve(process.env.MODELTIDE_PACKAGED_ROOT || 'tests/tmp/update-install/app with spaces');
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const env = { ...process.env, MODELTIDE_DATA_DIR: data, MODELTIDE_TEST_STANDALONE: '1', MODELTIDE_TEST_STARTUP_REGISTRY: '1' };

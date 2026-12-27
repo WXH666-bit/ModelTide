@@ -2,18 +2,15 @@ import { execFileSync } from 'node:child_process';
 import { access, readdir, writeFile, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 const root = resolve('release/win-unpacked');
-for (const file of ['ModelTide.exe', 'ModelTide-Details.exe', 'ModelTide-Watcher.exe', 'resources/node.exe', 'resources/collector.cjs']) await access(join(root, file));
-const files = [], directories = [];
-async function walk(relative = '') {
-  for (const entry of await readdir(join(root, relative), { withFileTypes: true })) {
-    const path = relative ? `${relative}\\${entry.name}` : entry.name;
-    if (entry.isDirectory()) { directories.push(path); await walk(path); }
-    else if (entry.isFile()) files.push(path);
-  }
-}
-await walk();
+for (const file of ['ModelTide.exe', 'ModelTide-Details.exe', 'ModelTide-Watcher.exe', 'modeltide-mcp.exe', 'ui/index.html', 'ui/index.js', 'ui/index.css']) await access(join(root, file));
+const files = JSON.parse(await readFile("release/runtime-files.json","utf8")), directories = ["ui", "ui\\assets"];
 // Delete only files shipped by this installer. Never recursively delete user-chosen directories.
 const escape = value => value.replaceAll('$', '$$').replaceAll('"', '$\\"');
+await writeFile('release/install-files.nsh', files.flatMap(file => {
+  const directory = file.split('\\').slice(0, -1).join('\\');
+  const dest = directory ? '$INSTDIR\\' + directory : '$INSTDIR';
+  return ['SetOutPath "' + dest + '"', 'File "' + escape(join(root, file)) + '"'];
+}).join('\n') + '\nSetOutPath "$INSTDIR"\n');
 await writeFile('release/uninstall-files.nsh', [
   ...files.map(path => `Delete "$INSTDIR\\${escape(path)}"`),
   ...directories.sort((a, b) => b.length - a.length).map(path => `RMDir "$INSTDIR\\${escape(path)}"`)

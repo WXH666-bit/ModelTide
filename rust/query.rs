@@ -3,8 +3,10 @@ use crate::{
     store::Store,
 };
 use anyhow::{ensure, Result};
-use chrono::{DateTime, Duration, NaiveDate, Offset, Timelike, Utc};
-use chrono_tz::Tz;
+use chrono::{
+    DateTime, Duration, LocalResult, NaiveDate, NaiveTime, Offset, TimeZone, Timelike, Utc,
+};
+use chrono_tz::{GapInfo, Tz};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -83,6 +85,34 @@ impl Query {
         json!({"query":self,"summary":null,"models":[],"availableModels":[],"buckets":[],"updatedAt":null,
     "coverage":{"first":null,"last":null,"state":"indexing","issues":0,"files":0,"processedFiles":0}})
     }
+
+    fn day_count(&self) -> usize {
+        (self.last - self.first).num_days() as usize + 1
+    }
+
+    // N calendar days share N+1 UTC cutoffs. A skipped date has an empty interval.
+    fn day_boundaries(&self) -> Option<Vec<String>> {
+        self.first
+            .iter_days()
+            .take(self.day_count() + 1)
+            .map(|day| {
+                let midnight = day.and_time(NaiveTime::MIN);
+                let start = match self.zone.from_local_datetime(&midnight) {
+                    LocalResult::Single(t) => t,
+                    LocalResult::None => GapInfo::new(&midnight, &self.zone)?.end?,
+                    // Normally both occurrences of midnight belong to one continuous day.
+                    LocalResult::Ambiguous(first, second)
+                        if (second - Duration::seconds(1)).date_naive() == day =>
+                    {
+                        first
+                    }
+                    // Some historical rollbacks briefly return to yesterday (Goose Bay).
+                    LocalResult::Ambiguous(_, _) => return None,
+                };
+                Some(iso(start.to_utc()))
+            })
+            .collect()
+    }
 }
 #[derive(Default)]
 struct Total {
@@ -121,24 +151,41 @@ fn offset_name(seconds: i32) -> String {
 }
 impl Store {
     pub fn query(&self, q: &Query) -> Result<Value> {
-        // Use the UTC index to bound the read. Convert each candidate once, including
-        // when the date changes offset at midnight, or when a local hour repeats.
-        let min = q.first.and_hms_opt(0, 0, 0).unwrap().and_utc() - Duration::hours(14);
-        let max = q.last.and_hms_opt(0, 0, 0).unwrap().and_utc() + Duration::hours(38);
-        let mut stmt=self.db.prepare_cached("SELECT timestamp,session,model,input,output,cached,reasoning FROM events WHERE timestamp>=? AND timestamp<?")?;
-        let mut rows = stmt.query([iso(min), iso(max)])?;
+        let hourly = q.range == "today";
+        let boundaries = if hourly { None } else { q.day_boundaries() };
+        let min = q.first.and_time(NaiveTime::MIN).and_utc() - Duration::hours(14);
+        let max = q.last.and_time(NaiveTime::MIN).and_utc() + Duration::hours(38);
+        let mut stmt = self.db.prepare_cached(
+            "SELECT timestamp,session,model,input,output,cached,reasoning FROM events
+             WHERE timestamp>=? AND timestamp<? ORDER BY timestamp",
+        )?;
+        let mut rows = match &boundaries {
+            Some(cuts) => stmt.query([&cuts[0], &cuts[cuts.len() - 1]])?,
+            None => stmt.query([iso(min), iso(max)])?,
+        };
         let mut totals = Total::default();
         let mut models = BTreeMap::<String, Total>::new();
-        let mut days = HashMap::<NaiveDate, i64>::new();
+        let mut days = vec![None; q.day_count()];
+        let mut day_index = 0;
         let mut hours = HashMap::<(u32, i32), i64>::new();
-        let hourly = q.range == "today";
         while let Some(row) = rows.next()? {
-            let stamp = row.get_ref(0)?.as_str()?.parse::<DateTime<Utc>>()?;
-            let local = stamp.with_timezone(&q.zone);
-            let day = local.date_naive();
-            if day < q.first || day > q.last {
-                continue;
-            }
+            let stamp = row.get_ref(0)?.as_str()?;
+            let hour = if let Some(cuts) = &boundaries {
+                // Both index formats store fixed-width UTC milliseconds. The SQL upper
+                // bound excludes the last cutoff, even when several dates are empty.
+                while stamp >= cuts[day_index + 1].as_str() {
+                    day_index += 1;
+                }
+                None
+            } else {
+                let local = stamp.parse::<DateTime<Utc>>()?.with_timezone(&q.zone);
+                let day = local.date_naive();
+                if day < q.first || day > q.last {
+                    continue;
+                }
+                day_index = (day - q.first).num_days() as usize;
+                hourly.then(|| hour_key(local))
+            };
             let model = row.get_ref(2)?.as_str()?;
             if !models.contains_key(model) {
                 models.insert(model.into(), Total::default());
@@ -155,10 +202,10 @@ impl Store {
             };
             totals.add(c, session);
             models.get_mut(model).unwrap().add(c, session);
-            if hourly {
-                *hours.entry(hour_key(local)).or_default() += c.total()
+            if let Some(hour) = hour {
+                *hours.entry(hour).or_default() += c.total()
             } else {
-                *days.entry(day).or_default() += c.total()
+                *days[day_index].get_or_insert(0) += c.total()
             }
         }
         let mut buckets = vec![];
@@ -176,8 +223,8 @@ impl Store {
                 buckets.push(json!({"key":format!("{}T{:02} {}",q.start,key.0,suffix),"label":format!("{:02}:{:02} {}",key.0,local.minute(),suffix),"total":hours.get(&key)}));
             }
         } else {
-            for day in q.first.iter_days().take_while(|d| *d <= q.last) {
-                buckets.push(json!({"key":day.to_string(),"label":day.format("%m/%d").to_string(),"total":days.get(&day)}));
+            for (day, total) in q.first.iter_days().zip(days) {
+                buckets.push(json!({"key":day.to_string(),"label":day.format("%m/%d").to_string(),"total":total}));
             }
         }
         let available = models.keys().collect::<Vec<_>>();
@@ -204,3 +251,7 @@ impl Store {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/query.rs"]
+mod tests;

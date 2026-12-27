@@ -110,6 +110,103 @@ fn calendar_coverage_and_model_groups() {
         assert!(Query::new(&invalid, fixed(now), la).is_err());
     }
 }
+fn add_event(store: &Store, id: usize, stamp: &str, model: &str, input: i64) {
+    store
+        .db
+        .execute(
+            "INSERT INTO events VALUES(?1,'s',?2,?3,?4,0,0,0,0)",
+            rusqlite::params![id, stamp, model, input],
+        )
+        .unwrap();
+}
+
+#[test]
+fn daily_buckets_use_half_open_intervals_in_timestamp_order() {
+    let store = Store::open(Path::new(":memory:")).unwrap();
+    // Insert out of order, including a gap, a tie, and both limits of the query.
+    for (i, (ts, model, input)) in [
+        ("2026-07-03T16:00:00.000Z", "outside", 1000),
+        ("2026-07-02T16:00:00.000Z", "a", 30),
+        ("2026-06-30T15:59:59.999Z", "outside", 1000),
+        ("2026-07-01T15:59:59.999Z", "a", 20),
+        ("2026-06-30T16:00:00.000Z", "a", 10),
+        ("2026-07-02T16:00:00.000Z", "b", 40),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        add_event(&store, i, ts, model, input);
+    }
+    let mut q = Query::new(
+        &json!({"range":"month"}),
+        fixed("2026-07-03T12:00:00Z"),
+        "Asia/Shanghai",
+    )
+    .unwrap();
+    for (model, expected, total) in [
+        (None, json!([30, null, 70]), 100),
+        (Some("b"), json!([null, null, 40]), 40),
+    ] {
+        q.model = model.map(str::to_owned);
+        let value = store.query(&q).unwrap();
+        let buckets = value["buckets"].as_array().unwrap();
+        let actual: Value = buckets.iter().map(|b| b["total"].clone()).collect();
+        assert_eq!(actual, expected);
+        assert_eq!(value["summary"]["total"], total);
+        assert_eq!(value["availableModels"], json!(["a", "b"]));
+    }
+}
+
+#[test]
+fn daily_totals_match_local_dates_through_calendar_transitions() {
+    for (zone, transition) in [
+        ("America/Los_Angeles", "2026-03-08T10:00:00Z"),
+        ("America/Los_Angeles", "2026-11-01T09:00:00Z"),
+        ("Asia/Kathmandu", "2026-11-04T18:15:00Z"),
+        ("Pacific/Apia", "2011-12-30T10:00:00Z"),
+        ("America/Goose_Bay", "2009-11-01T03:01:00Z"),
+        ("America/Havana", "2026-11-01T05:00:00Z"),
+        ("America/Sao_Paulo", "2018-11-04T03:00:00Z"),
+    ] {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let now = fixed(transition);
+        let start = now.date_naive().pred_opt().unwrap();
+        let end = now.date_naive().succ_opt().unwrap();
+        let q = Query::new(
+            &json!({"range":"custom","start":start.to_string(),"end":end.to_string()}),
+            now,
+            zone,
+        )
+        .unwrap();
+        let mut expected = std::collections::BTreeMap::new();
+        // Include the millisecond before rollback, even for the one-minute day fragment.
+        let offsets = (-192..=192)
+            .map(|i| chrono::Duration::minutes(15 * i))
+            .chain([chrono::Duration::milliseconds(-1)]);
+        for (i, offset) in offsets.enumerate() {
+            let stamp = now + offset;
+            let day = stamp.with_timezone(&q.zone).date_naive();
+            let input = i as i64 + 1;
+            if (start..=end).contains(&day) {
+                *expected.entry(day.to_string()).or_insert(0) += input;
+            }
+            add_event(&store, i, &modeltide::parser::iso(stamp), "a", input);
+        }
+        let result = store.query(&q).unwrap();
+        let buckets = result["buckets"].as_array().unwrap();
+        assert_eq!(buckets.len(), 3);
+        for bucket in buckets {
+            let day = bucket["key"].as_str().unwrap();
+            assert_eq!(bucket["total"], json!(expected.get(day)), "{zone} {day}");
+        }
+        assert_eq!(
+            result["summary"]["total"],
+            expected.values().sum::<i64>(),
+            "{zone}"
+        );
+    }
+}
+
 #[test]
 fn incremental_scan_and_private_text() {
     let root = Path::new("tests/tmp/rust-index");
@@ -183,6 +280,9 @@ fn benchmark() {
             let value = store.query(&query).unwrap();
             println!("{phase} {range} {:?}", t.elapsed());
             if range == "30d" {
+                let days = value["buckets"].as_array().unwrap();
+                assert_eq!(days.len(), 30);
+                assert!(days.iter().all(|day| day["total"] == 120_000));
                 assert_eq!(
                     value["summary"],
                     json!({"input":3000000,"output":600000,"cached":1500000,"reasoning":150000,"sessions":30,"total":3600000})

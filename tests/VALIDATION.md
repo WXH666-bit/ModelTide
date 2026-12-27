@@ -1,5 +1,11 @@
 # Validation
 
+## Daily query boundaries (local changes on 45c7d27)
+
+- Windows x64, Rust 1.101.0, release mode. The library, usage tests and the TypeScript test for the v0.1.9 SQLite index passed. The 7-day and 30-day queries used 8 and 31 UTC boundaries respectively. Tests cover exclusive end times, ties, empty days, model filtering, fractional offsets, 23/25-hour days, skipped and repeated midnights and a skipped date. A historical clock rollback in Goose Bay crossed back into the preceding date. That case retains per-event conversion, as does the hourly view.
+- The existing September 2026 benchmark used 30,000 synthetic events in America/Los_Angeles. All 30 days had 120,000 tokens each and the total was 3,600,000. The two standalone 30-day timings were 30.40 and 32.37 ms. Scan times also differed from the earlier run, so we compared both implementations under the same conditions.
+- With the same SQLite connection and input, 15 alternating pairs of uncached calls to each implementation returned matching results. Median times went from 22.15 to 16.28 ms for 30 days, 4.13 to 2.39 ms for 7 days and 0.86 to 0.85 ms for today. Both query plans used the event_time index. These are local measurements. No personal usage logs were involved.
+
 ## v0.2.0 — Windows release build
 
 - The first Windows run on `7e405a8` passed type checking, the Rust and TypeScript suites and packaging. The UI test could not connect to the isolated WebView2 session (`ECONNREFUSED`). Elevated hosts ignore WebView2 environment overrides.
